@@ -326,7 +326,11 @@
         if (user || db) zetSyncStatus("afgemeld");
         return;
       }
-      if (!db) return;
+      if (!db) {
+        SYNC.reden = "geen toegang tot de database";
+        zetSyncStatus("verbinding");
+        return;
+      }
       SYNC.db = db;
       SYNC.user = user;
       SYNC.id = id;
@@ -354,6 +358,8 @@
       route();
     } catch (e) {
       SYNC.ref = null;
+      SYNC.reden = (e && (e.code || e.message)) || "onbekend";
+      zetSyncStatus("verbinding");
     }
   }
   function planSync() {
@@ -1817,6 +1823,9 @@ self.onmessage = function (e) {
     }
     if (SYNC.status === "geenrecht") {
       return `<div class="foutuitleg" role="alert"><div class="titel">Je voortgang kan nog niet in je Claude-account bewaard worden</div><div>Je bent aangemeld, maar deze app mag nog niets voor jou opslaan. De eigenaar van de app moet je via de knop <b>Share</b> met je e-mailadres uitnodigen als <b>editor</b>, en de openbare link uitzetten. Tot dan blijft je voortgang alleen in deze browser: kopieer na het oefenen je overzicht met de voortgangscode.</div></div>`;
+    }
+    if (SYNC.status === "verbinding") {
+      return `<div class="foutuitleg" role="alert"><div class="titel">Je bent aangemeld, maar de app kon je account niet gebruiken</div><div>Kreeg je een vraag om toestemming en heb je die weggeklikt? Herlaad dan de pagina en sta het toe. Tot dan blijft je voortgang alleen in deze browser: kopieer na het oefenen je overzicht met de voortgangscode.</div><div class="orig">Technische reden: ${esc(SYNC.reden || "onbekend")}</div></div>`;
     }
     if (SYNC.status === "afgemeld") {
       return `<div class="papiertip"><div><b>Je bent niet aangemeld bij Claude.</b> Heb je een Claude-account, meld je dan aan op claude.ai en open de link opnieuw: dan wordt je voortgang in je account bewaard. Tot dan blijft ze alleen in deze browser${OPSLAG_OK ? ", en kan ze verdwijnen" : ", en wordt ze niet bewaard"}. Kopieer na het oefenen je overzicht met de voortgangscode.</div></div>`;
