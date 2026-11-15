@@ -1215,11 +1215,23 @@ self.onmessage = function (e) {
           <div class="rij"><a class="knop" href="#instaptest">Start de instaptest</a><a class="knop stil" href="#niveau-${NIV[0].key}">Nee, begin gewoon bij niveau 0</a></div>
         </div>`;
     const st = niveauStat(n);
+    const laatste = laatsteActiviteit(S);
+    const bewaarKaart =
+      !SYNC.ref && laatste && (!S.backup || S.backup < laatste)
+        ? `<div class="kaart">
+          <div class="oogje">Bewaar je voortgang</div>
+          <p>Je hebt nieuwe oefeningen gemaakt sinds je je voortgang het laatst doorstuurde. ${OPSLAG_OK ? "Je voortgang staat alleen in deze browser en kan verdwijnen." : "<b>Deze browser bewaart je voortgang niet.</b>"} Kopieer je overzicht en stuur het naar thuis: met de voortgangscode erin gaat er niets verloren.</p>
+          <div class="rij"><button type="button" class="knop" id="start-kopieer">Kopieer overzicht</button><a class="knop stil" href="#voortgang">Bekijk je voortgang</a></div>
+        </div>`
+        : !OPSLAG_OK
+        ? opslagStatusHTML()
+        : "";
     $app.innerHTML = `
       <section class="kop">
         <div class="groet">Dag <span class="onderlijn">Zeb</span>.</div>
         <p class="inleiding">${esc(examenTekst)} Elke dag een beetje werkt beter dan alles op het einde.</p>
       </section>
+      ${bewaarKaart}
       ${testKaart}
       <div class="kaart">
         <div class="oogje">${S.test || totaalOk ? "Ga verder" : "Of begin meteen"}</div>
@@ -1250,8 +1262,10 @@ self.onmessage = function (e) {
           <div class="stap"><span class="hand">3</span><span>Typ je antwoord over en <b>controleer</b>.</span></div>
           <div class="stap"><span class="hand">4</span><span>Fout? Bekijk het <b>stap voor stap</b>. Daar leer je het meest van.</span></div>
         </div>
-        <div class="papiertip"><div><b>Je spiekbrief</b> staat helemaal uitgelegd onder <a href="#spiekbrief">Spiekbrief</a>, met bij elk vak wat je echt moet kennen en wat je voorlopig mag overslaan.</div></div>
+        <div class="papiertip"><div><b>Je spiekbrief</b> staat helemaal uitgelegd onder <a href="#spiekbrief">Spiekbrief</a>, met bij elk vak wat in je cursus staat en wat niet.</div></div>
       </section>`;
+    const kb = document.getElementById("start-kopieer");
+    if (kb) kb.addEventListener("click", () => kopieerTekst(samenvattingTekst(), null, () => { markeerBewaard(); viewStart(); }));
   }
 
   function viewPad() {
@@ -1664,82 +1678,254 @@ self.onmessage = function (e) {
   }
 
   // ---------------- Voortgang ----------------
-  function samenvattingTekst() {
+  // Alles hieronder werkt met een "staat" (st): de eigen voortgang S, of de
+  // voortgang die iemand via een voortgangscode doorstuurde.
+  function statVan(n, st) {
+    const oefs = n.oefeningen;
+    const ok = oefs.filter((o) => st.ex[o.id] && (st.ex[o.id].b === "goed" || st.ex[o.id].b === "hulp")).length;
+    const meteen = oefs.filter((o) => st.ex[o.id] && st.ex[o.id].e === "goed").length;
+    const gedaan = oefs.filter((o) => st.ex[o.id]).length;
+    return { ok, meteen, gedaan, totaal: oefs.length, klaar: ok / oefs.length >= 0.8 };
+  }
+  function dagenOpRijVan(st) {
+    let n = 0;
+    const d = new Date();
+    if (!st.days[vandaag(d)]) d.setDate(d.getDate() - 1);
+    while (st.days[vandaag(d)]) {
+      n++;
+      d.setDate(d.getDate() - 1);
+    }
+    return n;
+  }
+  function laatsteActiviteit(st) {
+    let t = 0;
+    for (const id of Object.keys(st.ex)) t = Math.max(t, st.ex[id].t || 0);
+    return t;
+  }
+
+  // ---- voortgangscode: alle voortgang in één regel tekst ----
+  const CODE_PREFIX = "POP1:";
+  function maakCode(st) {
+    const ex = {};
+    NIV.forEach((n) => {
+      let s = "";
+      n.oefeningen.forEach((o) => {
+        const r = st.ex[o.id];
+        if (!r || !r.b) s += ".";
+        else s += r.e === "goed" ? r.b[0].toUpperCase() : r.b[0];
+      });
+      s = s.replace(/\.+$/, "");
+      if (s) ex[n.key] = s;
+    });
+    const d = {};
+    const grens = new Date();
+    grens.setDate(grens.getDate() - 60);
+    const grensTekst = vandaag(grens);
+    for (const k of Object.keys(st.days || {})) if (k >= grensTekst) d[k.replace(/-/g, "")] = st.days[k];
+    const obj = { v: 1, t: Date.now(), ex, d };
+    if (st.test) obj.i = [st.test.score, st.test.totaal, st.test.start, st.test.t || 0];
+    return CODE_PREFIX + btoa(unescape(encodeURIComponent(JSON.stringify(obj))));
+  }
+  function leesCode(tekst) {
+    const m = String(tekst || "").replace(/\s+/g, "").match(/POP1:([A-Za-z0-9+/=]+)/);
+    if (!m) return null;
+    try {
+      const obj = JSON.parse(decodeURIComponent(escape(atob(m[1]))));
+      if (!obj || obj.v !== 1) return null;
+      const st = leeg();
+      const B = { g: "goed", h: "hulp", f: "fout" };
+      for (const key of Object.keys(obj.ex || {})) {
+        const n = NIV_KEY[key];
+        if (!n) continue;
+        const s = String(obj.ex[key]);
+        for (let i = 0; i < s.length && i < n.oefeningen.length; i++) {
+          const c = s[i];
+          const b = B[c.toLowerCase()];
+          if (!b) continue;
+          const eerst = c !== c.toLowerCase() ? "goed" : b === "fout" ? "fout" : "hulp";
+          st.ex[n.oefeningen[i].id] = { b, e: eerst, n: 1, t: obj.t || 0 };
+        }
+      }
+      for (const k of Object.keys(obj.d || {})) {
+        if (/^\d{8}$/.test(k)) st.days[`${k.slice(0, 4)}-${k.slice(4, 6)}-${k.slice(6, 8)}`] = +obj.d[k] || 0;
+      }
+      if (Array.isArray(obj.i)) {
+        st.test = { score: obj.i[0], totaal: obj.i[1], start: NIV_KEY[obj.i[2]] ? obj.i[2] : NIV[0].key, t: obj.i[3] || 0 };
+      }
+      st.gemaakt = obj.t || 0;
+      return st;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // ---- waar wordt de voortgang bewaard? ----
+  function opslagWerkt() {
+    try {
+      localStorage.setItem("pop-test", "1");
+      const ok = localStorage.getItem("pop-test") === "1";
+      localStorage.removeItem("pop-test");
+      return ok;
+    } catch (e) {
+      return false;
+    }
+  }
+  const OPSLAG_OK = opslagWerkt();
+  function opslagStatusHTML() {
+    if (SYNC.ref) {
+      return `<div class="papiertip"><div><b>Je voortgang wordt bewaard in je Claude-account.</b> Ze is op al je toestellen dezelfde.</div></div>`;
+    }
+    if (!OPSLAG_OK) {
+      return `<div class="foutuitleg" role="alert"><div class="titel">Je voortgang wordt op dit toestel niet bewaard</div><div>Deze browser laat de app niets opslaan. Sluit je de pagina, dan ben je je voortgang kwijt. Kopieer daarom na het oefenen je overzicht met de voortgangscode, en plak die code de volgende keer terug onder <b>Voortgang</b>.</div></div>`;
+    }
+    return `<div class="papiertip"><div><b>Je voortgang wordt bewaard in deze browser, op dit toestel.</b> Op een iPhone of iPad, in de browser van WhatsApp of Instagram, of als je van toestel wisselt, kan ze verdwijnen. Kopieer daarom na het oefenen je overzicht: de voortgangscode onderaan bewaart alles.</div></div>`;
+  }
+
+  function samenvattingVan(st) {
     const d = new Date();
     const regels = [`Python op papier: voortgang van Zeb (${d.toLocaleDateString("nl-BE")})`, ""];
-    if (S.test) regels.push(`Instaptest: ${S.test.score}/${S.test.totaal} juist, start bij ${(NIV_KEY[S.test.start] || NIV[0]).titel}`);
+    if (st.test) regels.push(`Instaptest: ${st.test.score}/${st.test.totaal} juist, start bij ${(NIV_KEY[st.test.start] || NIV[0]).titel}`);
     else regels.push("Instaptest: nog niet gedaan");
     regels.push("");
     NIV.forEach((n) => {
-      const st = niveauStat(n);
-      regels.push(`Niveau ${n.nr} ${n.titel}: ${st.ok}/${st.totaal} gelukt (${st.meteen} meteen juist)${st.klaar ? " ✓" : ""}`);
+      const s = statVan(n, st);
+      regels.push(`Niveau ${n.nr} ${n.titel}: ${s.ok}/${s.totaal} gelukt (${s.meteen} meteen juist)${s.klaar ? " ✓" : ""}`);
     });
     let week = 0;
     let actief = 0;
     for (let k = 0; k < 7; k++) {
       const x = new Date();
       x.setDate(x.getDate() - k);
-      const c = S.days[vandaag(x)] || 0;
+      const c = st.days[vandaag(x)] || 0;
       week += c;
       if (c) actief++;
     }
     regels.push("", `Laatste 7 dagen: ${week} oefening${week === 1 ? "" : "en"}, ${actief} dag${actief === 1 ? "" : "en"} actief`);
+    regels.push("", "Voortgangscode (plak ze in de app onder Voortgang om alles te bekijken of terug te zetten):", maakCode(st));
     return regels.join("\n");
   }
-  function viewVoortgang() {
-    zetTab("voortgang");
-    const totaalOk = ALLE_OEF.filter((o) => gelukt(o.id)).length;
-    const gedaan = ALLE_OEF.filter((o) => S.ex[o.id]);
-    const meteen = gedaan.filter((o) => S.ex[o.id].e === "goed").length;
-    const lezen = ALLE_OEF.filter((o) => o.t !== "schrijf");
-    const schrijven = ALLE_OEF.filter((o) => o.t === "schrijf");
+  function samenvattingTekst() {
+    return samenvattingVan(S);
+  }
+
+  function kopieerTekst(tekst, preId, gelukt) {
+    const fallback = () => {
+      const pre = preId ? document.getElementById(preId) : null;
+      if (!pre) {
+        toast("Kopiëren lukt hier niet. Kopieer het overzicht op deze pagina zelf.");
+        location.hash = "voortgang";
+        return;
+      }
+      const r = document.createRange();
+      r.selectNodeContents(pre);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(r);
+      toast("Tekst geselecteerd: kopieer hem nu zelf.");
+      if (gelukt) gelukt();
+    };
+    try {
+      navigator.clipboard.writeText(tekst).then(() => {
+        toast("Gekopieerd. Plak het nu in WhatsApp of een bericht.");
+        if (gelukt) gelukt();
+      }, fallback);
+    } catch (e) {
+      fallback();
+    }
+  }
+  function markeerBewaard() {
+    S.backup = Date.now();
+    bewaar();
+  }
+
+  // De cijfers, de niveaus (met een stip per oefening) en de laatste 14 dagen.
+  function voortgangHTML(st) {
+    const alle = ALLE_OEF;
+    const ok = (o) => st.ex[o.id] && (st.ex[o.id].b === "goed" || st.ex[o.id].b === "hulp");
+    const totaalOk = alle.filter(ok).length;
+    const gedaan = alle.filter((o) => st.ex[o.id]);
+    const meteen = gedaan.filter((o) => st.ex[o.id].e === "goed").length;
+    const lezen = alle.filter((o) => o.t !== "schrijf");
+    const schrijven = alle.filter((o) => o.t === "schrijf");
     const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
-    const rij = (label, ok, tot, groen) => `<div class="vg-rij"><span>${label}</span><div class="balkje${groen ? " groen" : ""}"><span style="width:${pct(ok, tot)}%"></span></div><span class="cnt">${ok} / ${tot}</span></div>`;
+    const balk = (ok2, tot, groen) => `<div class="balkje${groen ? " groen" : ""}"><span style="width:${pct(ok2, tot)}%"></span></div>`;
     const dagen = [];
     for (let k = 13; k >= 0; k--) {
       const x = new Date();
       x.setDate(x.getDate() - k);
-      const c = S.days[vandaag(x)] || 0;
+      const c = st.days[vandaag(x)] || 0;
       const lvl = c === 0 ? "" : c < 5 ? "n1" : c < DAGDOEL ? "n2" : "n3";
       dagen.push(`<div class="dag ${lvl}" title="${x.toLocaleDateString("nl-BE")}: ${c} oefeningen"></div>`);
     }
-    $app.innerHTML = `
-      <section class="kop">
-        <div class="oogje">Voortgang</div>
-        <h1>Hoe ver sta je?</h1>
-      </section>
+    const statusTekst = { goed: "meteen of later juist", hulp: "gelukt met hulp", fout: "nog niet gelukt" };
+    const niveaus = NIV.map((n) => {
+      const s = statVan(n, st);
+      const stippen = n.oefeningen
+        .map((o) => {
+          const r = st.ex[o.id];
+          const cls = !r ? "" : r.e === "goed" ? "goed" : r.b === "fout" ? "fout" : "hulp";
+          const titel = `oefening ${o.idx + 1}: ${r ? (r.e === "goed" ? "meteen juist" : statusTekst[r.b]) : "nog niet gedaan"}`;
+          return `<span class="stip ${cls}" title="${esc(titel)}"></span>`;
+        })
+        .join("");
+      return `<div class="vg-niveau">
+          <div class="vg-rij"><span><a href="#niveau-${n.key}">${n.nr}. ${esc(n.titel)}</a></span>${balk(s.ok, s.totaal, s.klaar)}<span class="cnt">${s.ok} / ${s.totaal}</span></div>
+          <div class="stipjes" aria-label="${s.gedaan} van ${s.totaal} oefeningen gedaan">${stippen}</div>
+        </div>`;
+    }).join("");
+    return `
       <div class="kaart vlak">
         <div class="cijfers">
-          <div class="cijfer"><b>${totaalOk}</b><span>van ${ALLE_OEF.length} oefeningen gelukt</span></div>
+          <div class="cijfer"><b>${totaalOk}</b><span>van ${alle.length} oefeningen gelukt</span></div>
           <div class="cijfer"><b>${gedaan.length ? pct(meteen, gedaan.length) + "%" : "–"}</b><span>meteen juist</span></div>
-          <div class="cijfer"><b>${dagenOpRij()}</b><span>dagen op rij</span></div>
+          <div class="cijfer"><b>${dagenOpRijVan(st)}</b><span>dagen op rij</span></div>
         </div>
       </div>
       <section class="sectie">
         <h2>Per niveau</h2>
-        <div class="sectie" style="gap:10px">${NIV.map((n) => {
-          const st = niveauStat(n);
-          return rij(`<a href="#niveau-${n.key}">${n.nr}. ${esc(n.titel)}</a>`, st.ok, st.totaal, st.klaar);
-        }).join("")}</div>
+        <p class="label legende"><span class="stip goed"></span> meteen juist <span class="stip hulp"></span> gelukt na een tweede poging of met hulp <span class="stip fout"></span> nog niet gelukt <span class="stip"></span> nog niet gedaan</p>
+        <div class="sectie" style="gap:14px">${niveaus}</div>
       </section>
       <section class="sectie">
         <h2>Lezen en schrijven</h2>
         <p class="inleiding">Op het examen moet je code kunnen <b>lezen</b> (wat doet dit, wat print dit) en <b>schrijven</b>. Schrijven is moeilijker en komt vanzelf als het lezen goed zit.</p>
         <div class="sectie" style="gap:10px">
-          ${rij("Code lezen", lezen.filter((o) => gelukt(o.id)).length, lezen.length)}
-          ${rij("Code schrijven", schrijven.filter((o) => gelukt(o.id)).length, schrijven.length)}
+          <div class="vg-rij"><span>Code lezen</span>${balk(lezen.filter(ok).length, lezen.length)}<span class="cnt">${lezen.filter(ok).length} / ${lezen.length}</span></div>
+          <div class="vg-rij"><span>Code schrijven</span>${balk(schrijven.filter(ok).length, schrijven.length)}<span class="cnt">${schrijven.filter(ok).length} / ${schrijven.length}</span></div>
         </div>
       </section>
       <section class="sectie">
         <h2>Laatste 14 dagen</h2>
         <div class="dagen" role="img" aria-label="Activiteit van de laatste 14 dagen">${dagen.join("")}</div>
         <p class="label">Hoe donkerder, hoe meer oefeningen. Doel: ${DAGDOEL} per dag.</p>
+      </section>`;
+  }
+
+  function viewVoortgang() {
+    zetTab("voortgang");
+    $app.innerHTML = `
+      <section class="kop">
+        <div class="oogje">Voortgang</div>
+        <h1>Hoe ver sta je?</h1>
       </section>
-      <section class="sectie">
-        <h2>Overzicht voor thuis</h2>
-        <p class="inleiding">Kopieer dit overzicht en stuur het door, bijvoorbeeld via WhatsApp.</p>
+      ${opslagStatusHTML()}
+      ${voortgangHTML(S)}
+      <section class="sectie" id="doorsturen">
+        <h2>Doorsturen en bewaren</h2>
+        <p class="inleiding">Kopieer dit overzicht en stuur het naar thuis, bijvoorbeeld via WhatsApp. De <b>voortgangscode</b> onderaan bevat al je voortgang: daarmee kan iemand anders je voortgang per oefening bekijken, en kan jij alles terugzetten als het ooit verdwenen is of als je op een ander toestel verder wil.</p>
         <pre class="overzicht-tekst" id="overzicht">${esc(samenvattingTekst())}</pre>
-        <div class="rij"><button type="button" class="knop" id="kopieer">Kopieer overzicht</button></div>
+        <div class="rij"><button type="button" class="knop" id="kopieer">Kopieer overzicht met code</button></div>
+      </section>
+      <section class="sectie" id="code-plakken">
+        <h2>Een voortgangscode plakken</h2>
+        <p class="inleiding">Plak hier een overzicht of een voortgangscode (die begint met <code class="inline-code">POP1:</code>).</p>
+        <label class="verborgen-label" for="code-in">Voortgangscode</label>
+        <textarea id="code-in" class="antwoordveld" rows="3" placeholder="Plak hier het overzicht of de code" spellcheck="false" autocomplete="off"></textarea>
+        <div class="rij">
+          <button type="button" class="knop tweede" id="code-bekijk">Bekijk deze voortgang</button>
+          <button type="button" class="knop tweede" id="code-terug">Zet terug in mijn app</button>
+        </div>
+        <div id="code-melding"></div>
       </section>
       <section class="sectie" id="gezin" hidden></section>
       <section class="sectie">
@@ -1747,22 +1933,25 @@ self.onmessage = function (e) {
         <p class="inleiding">Wist alle voortgang op dit toestel. Dit kan je niet ongedaan maken.</p>
         <div class="rij" id="wis-rij"><button type="button" class="knop stil" id="wis">Wis mijn voortgang</button></div>
       </section>`;
-    document.getElementById("kopieer").addEventListener("click", () => {
-      const tekst = samenvattingTekst();
-      const fallback = () => {
-        const pre = document.getElementById("overzicht");
-        const r = document.createRange();
-        r.selectNodeContents(pre);
-        const sel = window.getSelection();
-        sel.removeAllRanges();
-        sel.addRange(r);
-        toast("Tekst geselecteerd: kopieer hem nu zelf.");
-      };
-      try {
-        navigator.clipboard.writeText(tekst).then(() => toast("Gekopieerd."), fallback);
-      } catch (e) {
-        fallback();
-      }
+    document.getElementById("kopieer").addEventListener("click", () => kopieerTekst(samenvattingTekst(), "overzicht", markeerBewaard));
+    const $in = document.getElementById("code-in");
+    const $melding = document.getElementById("code-melding");
+    const fout = () => {
+      $melding.innerHTML = `<div class="foutuitleg"><div class="titel">Dit is geen geldige voortgangscode</div><div>Kopieer het hele overzicht opnieuw, of minstens de regel die begint met <code>POP1:</code>.</div></div>`;
+    };
+    document.getElementById("code-bekijk").addEventListener("click", () => {
+      const st = leesCode($in.value);
+      if (!st) return fout();
+      BEKEKEN = st;
+      location.hash = "bekijk";
+    });
+    document.getElementById("code-terug").addEventListener("click", () => {
+      const st = leesCode($in.value);
+      if (!st) return fout();
+      voegSamen(st);
+      bewaar();
+      toast("Voortgang teruggezet.");
+      viewVoortgang();
     });
     document.getElementById("wis").addEventListener("click", () => {
       const rij = document.getElementById("wis-rij");
@@ -1777,6 +1966,28 @@ self.onmessage = function (e) {
       document.getElementById("wis-nee").addEventListener("click", viewVoortgang);
     });
     if (SYNC.db && SYNC.owner) toonGezin();
+  }
+
+  // Voortgang van iemand anders, uit een voortgangscode (alleen bekijken).
+  let BEKEKEN = null;
+  function viewBekijk() {
+    zetTab("voortgang");
+    if (!BEKEKEN) {
+      location.hash = "voortgang";
+      return;
+    }
+    const wanneer = BEKEKEN.gemaakt ? new Date(BEKEKEN.gemaakt).toLocaleString("nl-BE", { dateStyle: "long", timeStyle: "short" }) : "onbekend";
+    const test = BEKEKEN.test
+      ? `Instaptest: ${BEKEKEN.test.score} van ${BEKEKEN.test.totaal} juist, start bij ${esc((NIV_KEY[BEKEKEN.test.start] || NIV[0]).titel)}.`
+      : "De instaptest is nog niet gedaan.";
+    $app.innerHTML = `
+      <section class="kop">
+        <div class="oogje">Voortgang uit een code</div>
+        <h1>Zo ver staat Zeb</h1>
+        <p class="inleiding">Code gemaakt op ${esc(wanneer)}. ${test} Je eigen voortgang blijft onveranderd.</p>
+        <div class="rij"><a class="knop tweede" href="#voortgang">Terug naar mijn eigen voortgang</a></div>
+      </section>
+      ${voortgangHTML(BEKEKEN)}`;
   }
   async function toonGezin() {
     const $g = document.getElementById("gezin");
@@ -1818,6 +2029,7 @@ self.onmessage = function (e) {
     else if (h.startsWith("spiek-")) viewSpiek(h);
     else if (h === "kladblok") viewKladblok();
     else if (h === "voortgang") viewVoortgang();
+    else if (h === "bekijk") viewBekijk();
     else if (h === "instaptest") viewInstaptest();
     else if (h === "oefeningen") return;
     else viewStart();

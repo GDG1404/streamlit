@@ -628,3 +628,12 @@ a.niveau-kaart:hover { border-color: var(--bic); }
 .papierlabel { font-family: var(--f-hand); font-weight: 700; font-size: 1.3rem; line-height: 1.1; color: var(--bic); white-space: nowrap; flex: none; }
 .label code { text-transform: none; letter-spacing: 0; font-family: var(--f-code); font-weight: 600; font-size: 0.95em; }
 pre.uitvoer { margin: 0; }
+.vg-niveau { display: flex; flex-direction: column; gap: 6px; }
+.stipjes { display: flex; flex-wrap: wrap; gap: 4px; }
+.stipjes .stip { width: 11px; height: 11px; border-radius: 3px; border: 1px solid var(--lijn); background: var(--kaart); }
+.stipjes .stip.goed, .legende .stip.goed { background: var(--groen); border-color: var(--groen); }
+.stipjes .stip.hulp, .legende .stip.hulp { background: var(--oranje); border-color: var(--oranje); }
+.stipjes .stip.fout, .legende .stip.fout { background: var(--rood); border-color: var(--rood); }
+.legende { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; text-transform: none; letter-spacing: 0; font-weight: 600; }
+.legende .stip { width: 11px; height: 11px; border-radius: 3px; border: 1px solid var(--lijn); background: var(--kaart); margin-left: 8px; }
+.legende .stip:first-child { margin-left: 0; }
