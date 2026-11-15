@@ -281,7 +281,7 @@
   }
 
   // ---- gedeelde voortgang (alleen als de pagina in claude.ai draait) ----
-  const SYNC = { ref: null, db: null, user: null, id: null, owner: false, bezig: false, opnieuw: false, timer: null };
+  const SYNC = { ref: null, db: null, user: null, id: null, owner: false, bezig: false, opnieuw: false, timer: null, status: null, mislukt: 0 };
   function voegSamen(ander) {
     if (!ander || typeof ander !== "object") return;
     ander = migreer(JSON.parse(JSON.stringify(ander)));
@@ -301,25 +301,56 @@
     for (const d of Object.keys(days)) S.days[d] = Math.max(S.days[d] || 0, days[d] || 0);
     if (ander.test && (!S.test || (ander.test.t || 0) > (S.test.t || 0))) S.test = ander.test;
   }
+  // Vaste volgorde van keys, zodat we kunnen zien of er echt iets veranderd is.
+  function stabiel(x) {
+    if (Array.isArray(x)) return "[" + x.map(stabiel).join(",") + "]";
+    if (x && typeof x === "object") return "{" + Object.keys(x).sort().map((k) => JSON.stringify(k) + ":" + stabiel(x[k])).join(",") + "}";
+    return JSON.stringify(x === undefined ? null : x);
+  }
+  function kern(st) {
+    return stabiel({ ex: (st && st.ex) || {}, days: (st && st.days) || {}, test: (st && st.test) || null });
+  }
+  function zetSyncStatus(status) {
+    if (SYNC.status === status) return;
+    SYNC.status = status;
+    const h = location.hash.slice(1) || "start";
+    if (h === "start" || h === "voortgang") route();
+  }
   async function startSync() {
     if (!window.claude || typeof window.claude.use !== "function") return;
     try {
       const [db, user] = await Promise.all([window.claude.use("db"), window.claude.use("user")]);
-      if (!db || !user) return;
-      const id = await user.id();
-      if (!id) return;
+      const id = user ? await user.id() : null;
+      if (!id) {
+        // Niet aangemeld bij Claude (of de pagina draait niet in Claude).
+        if (user || db) zetSyncStatus("afgemeld");
+        return;
+      }
+      if (!db) return;
       SYNC.db = db;
       SYNC.user = user;
       SYNC.id = id;
-      SYNC.ref = db.doc("voortgang/" + id);
       SYNC.owner = await user.isOwner();
-      const snap = await SYNC.ref.get();
-      if (snap.exists) {
-        voegSamen(snap.data());
-        try {
-          localStorage.setItem(SLEUTEL, JSON.stringify(S));
-        } catch (e) {}
+      let magSchrijven = null;
+      try {
+        magSchrijven = typeof user.can === "function" ? await user.can("data.write") : null;
+      } catch (e) {}
+      const ref = db.doc("voortgang/" + id);
+      const snap = await ref.get();
+      const opgeslagen = snap.exists ? snap.data() : null;
+      if (opgeslagen) voegSamen(opgeslagen);
+      try {
+        localStorage.setItem(SLEUTEL, JSON.stringify(S));
+      } catch (e) {}
+      if (magSchrijven === false) {
+        zetSyncStatus("geenrecht");
+        route();
+        return;
       }
+      SYNC.ref = ref;
+      SYNC.status = "account";
+      // Voortgang die alleen in deze browser stond, meteen in het account zetten.
+      if (!opgeslagen || kern(opgeslagen) !== kern(S)) planSync();
       route();
     } catch (e) {
       SYNC.ref = null;
@@ -339,9 +370,18 @@
     SYNC.bezig = true;
     try {
       await SYNC.ref.set({ ex: S.ex, days: S.days, test: S.test, bijgewerkt: Date.now() });
+      SYNC.mislukt = 0;
     } catch (e) {
       const code = e && e.code;
-      if (code === "not_granted" || code === "permission_denied" || code === "not_writer") SYNC.ref = null;
+      if (code === "unavailable" || code === "resource_exhausted") {
+        // Tijdelijk probleem: later nog eens proberen (maximaal een paar keer).
+        SYNC.mislukt = (SYNC.mislukt || 0) + 1;
+        if (SYNC.mislukt <= 3) setTimeout(planSync, 15000 * SYNC.mislukt);
+      } else {
+        // Geen schrijfrecht of iets anders blijvends: niet meer proberen, wel melden.
+        SYNC.ref = null;
+        zetSyncStatus("geenrecht");
+      }
     }
     SYNC.bezig = false;
     if (SYNC.opnieuw) {
@@ -1773,7 +1813,13 @@ self.onmessage = function (e) {
   const OPSLAG_OK = opslagWerkt();
   function opslagStatusHTML() {
     if (SYNC.ref) {
-      return `<div class="papiertip"><div><b>Je voortgang wordt bewaard in je Claude-account.</b> Ze is op al je toestellen dezelfde.</div></div>`;
+      return `<div class="papiertip"><div><b>Je voortgang wordt bewaard in je Claude-account.</b> Ze is op al je toestellen dezelfde${SYNC.owner ? "" : ", en de eigenaar van de app kan ze bekijken"}.</div></div>`;
+    }
+    if (SYNC.status === "geenrecht") {
+      return `<div class="foutuitleg" role="alert"><div class="titel">Je voortgang kan nog niet in je Claude-account bewaard worden</div><div>Je bent aangemeld, maar deze app mag nog niets voor jou opslaan. De eigenaar van de app moet je via de knop <b>Share</b> met je e-mailadres uitnodigen als <b>editor</b>, en de openbare link uitzetten. Tot dan blijft je voortgang alleen in deze browser: kopieer na het oefenen je overzicht met de voortgangscode.</div></div>`;
+    }
+    if (SYNC.status === "afgemeld") {
+      return `<div class="papiertip"><div><b>Je bent niet aangemeld bij Claude.</b> Heb je een Claude-account, meld je dan aan op claude.ai en open de link opnieuw: dan wordt je voortgang in je account bewaard. Tot dan blijft ze alleen in deze browser${OPSLAG_OK ? ", en kan ze verdwijnen" : ", en wordt ze niet bewaard"}. Kopieer na het oefenen je overzicht met de voortgangscode.</div></div>`;
     }
     if (!OPSLAG_OK) {
       return `<div class="foutuitleg" role="alert"><div class="titel">Je voortgang wordt op dit toestel niet bewaard</div><div>Deze browser laat de app niets opslaan. Sluit je de pagina, dan ben je je voortgang kwijt. Kopieer daarom na het oefenen je overzicht met de voortgangscode, en plak die code de volgende keer terug onder <b>Voortgang</b>.</div></div>`;
@@ -1909,6 +1955,7 @@ self.onmessage = function (e) {
         <h1>Hoe ver sta je?</h1>
       </section>
       ${opslagStatusHTML()}
+      <section class="sectie kaart" id="gezin" hidden></section>
       ${voortgangHTML(S)}
       <section class="sectie" id="doorsturen">
         <h2>Doorsturen en bewaren</h2>
@@ -1927,7 +1974,6 @@ self.onmessage = function (e) {
         </div>
         <div id="code-melding"></div>
       </section>
-      <section class="sectie" id="gezin" hidden></section>
       <section class="sectie">
         <h2>Opnieuw beginnen</h2>
         <p class="inleiding">Wist alle voortgang op dit toestel. Dit kan je niet ongedaan maken.</p>
@@ -1982,12 +2028,13 @@ self.onmessage = function (e) {
       : "De instaptest is nog niet gedaan.";
     $app.innerHTML = `
       <section class="kop">
-        <div class="oogje">Voortgang uit een code</div>
-        <h1>Zo ver staat Zeb</h1>
-        <p class="inleiding">Code gemaakt op ${esc(wanneer)}. ${test} Je eigen voortgang blijft onveranderd.</p>
+        <div class="oogje">${BEKEKEN.bron === "account" ? "Voortgang uit een Claude-account" : "Voortgang uit een code"}</div>
+        <h1 id="bekijk-naam"></h1>
+        <p class="inleiding">${BEKEKEN.bron === "account" ? "Laatst bijgewerkt" : "Code gemaakt"} op ${esc(wanneer)}. ${test} Je eigen voortgang blijft onveranderd.</p>
         <div class="rij"><a class="knop tweede" href="#voortgang">Terug naar mijn eigen voortgang</a></div>
       </section>
       ${voortgangHTML(BEKEKEN)}`;
+    document.getElementById("bekijk-naam").textContent = "Zo ver staat " + (BEKEKEN.naam && BEKEKEN.naam !== "Jij" ? BEKEKEN.naam : BEKEKEN.naam === "Jij" ? "jij" : "Zeb");
   }
   async function toonGezin() {
     const $g = document.getElementById("gezin");
@@ -2000,16 +2047,25 @@ self.onmessage = function (e) {
       const profielen = (await SYNC.user.profiles(ids)) || {};
       if (!document.body.contains($g)) return;
       $g.hidden = false;
-      $g.innerHTML = `<h2>Iedereen die deze app gebruikt</h2><p class="inleiding">Dit overzicht zie jij omdat je eigenaar bent van de app.</p><div class="sectie list-gezin" style="gap:10px"></div>`;
+      $g.innerHTML = `<div class="oogje">Alleen voor de eigenaar van de app</div><h2>Iedereen die deze app gebruikt</h2><p class="inleiding">Voortgang die in een Claude-account bewaard wordt. Tik op <b>Bekijk</b> voor de stippen per oefening.</p><div class="sectie list-gezin" style="gap:10px"></div>`;
       const $l = $g.querySelector(".list-gezin");
       docs.forEach((d) => {
         const data = d.data() || {};
         const ex = data.ex || {};
         const ok = Object.keys(ex).filter((k) => (OEF_ID[k] || OEF_ID[MIGRATIE[k]]) && (ex[k].b === "goed" || ex[k].b === "hulp")).length;
         const laatst = data.bijgewerkt ? new Date(data.bijgewerkt).toLocaleDateString("nl-BE") : "–";
-        const r = maak(`<div class="vg-rij"><span class="nm"></span><div class="balkje"><span style="width:${Math.round((ok / ALLE_OEF.length) * 100)}%"></span></div><span class="cnt">${ok} / ${ALLE_OEF.length} · ${esc(laatst)}</span></div>`);
+        const r = maak(`<div class="vg-niveau"><div class="vg-rij"><span class="nm"></span><div class="balkje"><span style="width:${Math.round((ok / ALLE_OEF.length) * 100)}%"></span></div><span class="cnt">${ok} / ${ALLE_OEF.length}</span></div><div class="rij"><span class="label">bijgewerkt ${esc(laatst)}</span><button type="button" class="knop tweede klein">Bekijk</button></div></div>`);
         const p = profielen[d.id];
-        r.querySelector(".nm").textContent = (p && p.name) || (d.id === SYNC.id ? "Jij" : "Leerling");
+        const naam = (p && p.name) || (d.id === SYNC.id ? "Jij" : "Leerling");
+        r.querySelector(".nm").textContent = naam;
+        r.querySelector("button").addEventListener("click", () => {
+          const st = migreer(Object.assign(leeg(), JSON.parse(JSON.stringify(data))));
+          st.gemaakt = data.bijgewerkt || 0;
+          st.naam = naam;
+          st.bron = "account";
+          BEKEKEN = st;
+          location.hash = "bekijk";
+        });
         $l.append(r);
       });
     } catch (e) {}
