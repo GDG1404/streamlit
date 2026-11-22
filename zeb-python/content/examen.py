@@ -33,5 +33,6 @@ NIVEAUS = {
     "dictionaries": (True, "Kopiëren van dictionaries (copy, deepcopy) staat uitdrukkelijk in de examenstof."),
     "labo1": (True, "Labo-opgaves zijn representatief voor de algoritmevraag (5 punten)."),
     "labo2": (True, "Labo-opgaves zijn representatief voor de algoritmevraag (5 punten)."),
+    "labo3": (True, "Labo-opgaves zijn representatief voor de algoritmevraag (5 punten). De 2D-lists zijn een eerste stap naar matrices en beeldverwerking."),
     "labo4": (True, "Labo-opgaves zijn representatief voor de algoritmevraag (5 punten)."),
 }

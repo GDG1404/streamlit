@@ -45,6 +45,7 @@ VOLGORDE = [
     ("strings", "strings"),
     ("tuples", "tuples"),
     ("lists", "lists"),
+    ("labo3", "labo3"),
     ("dictionaries", "dictionaries"),
     ("labo4", "labo4"),
     ("sets", "sets"),
