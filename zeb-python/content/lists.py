@@ -201,6 +201,32 @@ NIVEAU = {
             print(groot)
             """,
         ),
+
+        les(
+            "Ondiepe en diepe kopie: copy en deepcopy",
+            """
+            Een list **in** een list maakt kopiëren lastig (cursus 12.5.2):
+            - `b = a`: geen kopie, gewoon een tweede naam (alias)
+            - `b = a[:]`, `b = list(a)`, `b = a.copy()` of `b = copy.copy(a)`: een
+              **ondiepe** kopie. De buitenste list is nieuw, maar de lists **erin** worden
+              gedeeld.
+            - `b = copy.deepcopy(a)`: een **diepe** kopie. Alles is nieuw, ook de lists erin.
+
+            Dit staat uitdrukkelijk in de examenstof: verwacht een vraag van het type
+            "wat is a en b na deze instructies?".
+            """,
+            """
+            import copy
+            a = [[1, 2], [3, 4]]
+            ondiep = copy.copy(a)
+            diep = copy.deepcopy(a)
+            a[0].append(9)
+            a.append([5])
+            print(ondiep)
+            print(diep)
+            """,
+            papier="Teken a als een doos met twee pijlen naar de binnenste lists. Een ondiepe kopie kopieert alleen de doos, niet de binnenste lists.",
+        ),
     ],
     "oefeningen": [
         voorspel(
@@ -497,6 +523,62 @@ NIVEAU = {
             start="def grootste(lst):",
             verboden=["max("],
             uitdaging=True,
+        ),
+
+        voorspel(
+            """
+            import copy
+            a = [[1, 2], [3, 4]]
+            b = copy.copy(a)
+            c = copy.deepcopy(a)
+            a[0].append(9)
+            a.append([5])
+            print(b)
+            print(c)
+            """,
+            """
+            b is een ondiepe kopie: de binnenste list `[1, 2]` wordt gedeeld, dus de 9 zie je ook in b.
+            `a.append([5])` verandert alleen de buitenste list van a. c is een diepe kopie en verandert niet.
+            """,
+            tip="Wat wordt er gedeeld tussen a en b, en wat niet?",
+            boek="Examenstof: copy en deepcopy",
+        ),
+        voorspel(
+            """
+            a = [1, [2, 3]]
+            b = a[:]
+            b[0] = 100
+            b[1][0] = 200
+            print(a)
+            print(b)
+            """,
+            """
+            `a[:]` is een ondiepe kopie. `b[0] = 100` vervangt een element van b alleen. Maar `b[1]` is
+            dezelfde binnenste list als `a[1]`, dus `b[1][0] = 200` zie je ook in a.
+            """,
+            boek="Examenstof: copy en deepcopy",
+        ),
+        keuze(
+            "Welke instructie maakt van `a = [[1, 2], [3, 4]]` een kopie die **helemaal** los staat van a?",
+            ["b = a", "b = a[:]", "b = a.copy()", "b = copy.deepcopy(a)"],
+            3,
+            "Alleen `deepcopy` kopieert ook de lists **in** de list. De andere drie delen de binnenste lists (of zijn zelfs maar een alias).",
+            boek="Examenstof: copy en deepcopy",
+        ),
+        voorspel(
+            """
+            a = [1, 2, 3]
+            b = a
+            c = a[:]
+            a.append(4)
+            print(b, c)
+            print(a is b, a is c, a == c)
+            """,
+            """
+            b is een alias, dus ook `[1, 2, 3, 4]`. c is een kopie van vóór de append. `is` test of het
+            **dezelfde** list is, `==` of de inhoud gelijk is.
+            """,
+            boek="Examenstof: copy en deepcopy",
         ),
     ],
 }

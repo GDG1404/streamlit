@@ -269,11 +269,12 @@
   function aanbevolenNiveau() {
     const startNiv = S.test ? NIV_KEY[S.test.start] : null;
     const start = startNiv ? startNiv.nr : 0;
+    const telt = (n) => n.examen !== false;
     for (const n of NIV) {
-      if (n.nr < start) continue;
+      if (n.nr < start || !telt(n)) continue;
       if (!niveauStat(n).klaar) return n;
     }
-    for (const n of NIV) if (!niveauStat(n).klaar) return n;
+    for (const n of NIV) if (telt(n) && !niveauStat(n).klaar) return n;
     return NIV[NIV.length - 1];
   }
   function volgendeOef(n) {
@@ -754,7 +755,7 @@ self.onmessage = function (e) {
       (oef.t === "voorspel" ? "Wat verschijnt er op het scherm als je dit programma uitvoert?" : "");
     houder.innerHTML = `
       <div class="sectie">
-        <div class="rij"><span class="soort">${esc(SOORT[oef.t])}</span>${oef.uitdaging ? '<span class="chip uitdaging">uitdaging</span>' : ""}${oef.boek ? `<span class="chip grijs">uit je cursus: ${esc(oef.boek)}</span>` : ""}</div>
+        <div class="rij"><span class="soort">${esc(SOORT[oef.t])}</span>${oef.uitdaging ? '<span class="chip uitdaging">uitdaging</span>' : ""}${oef.boek ? (/^Examenstof/.test(oef.boek) ? `<span class="chip">${esc(oef.boek)}</span>` : `<span class="chip grijs">uit je cursus: ${esc(oef.boek)}</span>`) : ""}</div>
         ${vraag ? `<div class="tekst">${md(vraag)}</div>` : ""}
         ${bestandenHTML(oef.bestanden)}
         <div class="oef-lijf"></div>
@@ -1308,12 +1309,31 @@ self.onmessage = function (e) {
           <div class="stap"><span class="hand">3</span><span>Typ je antwoord over en <b>controleer</b>.</span></div>
           <div class="stap"><span class="hand">4</span><span>Fout? Bekijk het <b>stap voor stap</b>. Daar leer je het meest van.</span></div>
         </div>
+        <div class="papiertip"><div><b>Het examen:</b> hoe de ${DATA.examen ? DATA.examen.delen.reduce((a, d) => a + d.punten, 0) : 20} punten verdeeld zijn, zie je bovenaan het <a href="#pad">Leerpad</a>.</div></div>
         <div class="papiertip"><div><b>Je spiekbrief</b> staat helemaal uitgelegd onder <a href="#spiekbrief">Spiekbrief</a>, met bij elk vak wat in je cursus staat en wat niet.</div></div>
       </section>`;
     const kb = document.getElementById("start-kopieer");
     if (kb) kb.addEventListener("click", () => kopieerTekst(samenvattingTekst(), null, () => { markeerBewaard(); viewStart(); }));
   }
 
+  function examenHTML() {
+    const ex = DATA.examen;
+    if (!ex) return "";
+    const totaal = ex.delen.reduce((a, d) => a + d.punten, 0);
+    return `<section class="kaart" id="examen">
+        <div class="oogje">Volgens het leerstofoverzicht van de prof</div>
+        <h2>Zo ziet het examen eruit (${totaal} punten)</h2>
+        <div class="examendelen">${ex.delen
+          .map(
+            (d) => `<div class="examendeel">
+              <div class="punten"><b>${d.punten}</b><span>punten</span></div>
+              <div class="blok"><b>${esc(d.titel)}</b><span class="inleiding">${esc(d.uitleg)}</span>${d.app ? `<span class="app-hulp">${inline(d.app)}</span>` : ""}</div>
+            </div>`
+          )
+          .join("")}</div>
+        <p class="papiertip"><span>${esc(ex.aantekening)}</span></p>
+      </section>`;
+  }
   function viewPad() {
     zetTab("pad");
     const aanbevolen = aanbevolenNiveau().nr;
@@ -1322,7 +1342,8 @@ self.onmessage = function (e) {
       const cls = ["niveau-kaart"];
       if (st.klaar) cls.push("klaar");
       if (n.nr === aanbevolen) cls.push("aanbevolen");
-      const status = st.klaar ? '<span class="chip goed">klaar</span>' : n.nr === aanbevolen ? '<span class="chip">aanbevolen</span>' : st.gedaan ? '<span class="chip half">bezig</span>' : "";
+      const status = n.examen === false ? '<span class="chip grijs">extra · geen examenstof</span>' : st.klaar ? '<span class="chip goed">klaar</span>' : n.nr === aanbevolen ? '<span class="chip">aanbevolen</span>' : st.gedaan ? '<span class="chip half">bezig</span>' : "";
+      if (n.examen === false) cls.push("extra");
       return `<a class="${cls.join(" ")}" href="#niveau-${n.key}">
         <div class="nr">${n.nr}</div>
         <div class="niveau-info">
@@ -1346,8 +1367,9 @@ self.onmessage = function (e) {
       <section class="kop">
         <div class="oogje">Leerpad</div>
         <h1>Van nul naar het examen</h1>
-        <p class="inleiding">De niveaus volgen de hoofdstukken van je cursus, <i>De Programmeursleerling</i>. Elk niveau bouwt verder op het vorige. Je mag overal beginnen, maar de volgorde helpt. Een niveau is <b>klaar</b> als 80% van de oefeningen gelukt is. De grijze vakjes zijn de vakken van je spiekbrief die erbij horen.</p>
+        <p class="inleiding">De niveaus volgen de hoofdstukken van je cursus, <i>De Programmeursleerling</i>, en de labo's. Elk niveau bouwt verder op het vorige. Een niveau is <b>klaar</b> als 80% van de oefeningen gelukt is. Niveaus met het label <b>extra</b> staan niet in het leerstofoverzicht van de prof.</p>
       </section>
+      ${examenHTML()}
       <div class="pad">${kaarten}${later}</div>`;
   }
 
@@ -1393,6 +1415,7 @@ self.onmessage = function (e) {
         <h1>${esc(n.titel)}</h1>
         <p class="inleiding">${inline(n.doel)}</p>
         <div class="chips">${n.spiek.map((s) => `<a class="chip grijs" href="#spiek-${s}">Spiekbrief: ${esc(SPIEK_ID[s].naam)}</a>`).join("")}</div>
+        ${n.examen_noot ? `<div class="papiertip"><div><b>${n.examen === false ? "Extra, geen examenstof." : "Examen:"}</b> ${esc(n.examen_noot)}</div></div>` : ""}
       </section>
       <div class="kaart vlak">
         <div class="rij tussen"><b>${st.ok} van ${st.totaal} oefeningen gelukt</b>${st.klaar ? '<span class="chip goed">klaar</span>' : ""}</div>
@@ -2088,8 +2111,8 @@ self.onmessage = function (e) {
     let m;
     if (h === "start") viewStart();
     else if (h === "pad") viewPad();
-    else if ((m = h.match(/^niveau-([a-z-]+)$/))) viewNiveau(m[1]);
-    else if ((m = h.match(/^oef-([a-z-]+)-(\d+)$/))) viewOef(m[1], +m[2]);
+    else if ((m = h.match(/^niveau-([a-z0-9-]+)$/))) viewNiveau(m[1]);
+    else if ((m = h.match(/^oef-([a-z0-9-]+)-(\d+)$/))) viewOef(m[1], +m[2]);
     else if (h === "spiekbrief") viewSpiek();
     else if (h.startsWith("spiek-")) viewSpiek(h);
     else if (h === "kladblok") viewKladblok();

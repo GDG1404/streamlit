@@ -255,5 +255,37 @@ NIVEAU = {
             boek="Opgave 13.1 (vereenvoudigd)",
             uitdaging=True,
         ),
+
+        voorspel(
+            """
+            d = {"x": [1], "y": 2}
+            e = d.copy()
+            e["y"] = 5
+            e["x"].append(3)
+            print(d)
+            """,
+            """
+            `d.copy()` is een **ondiepe** kopie. `e["y"] = 5` verandert alleen e. Maar `e["x"]` is
+            dezelfde list als `d["x"]`, dus de 3 zie je ook in d.
+            """,
+            boek="Examenstof: copy en deepcopy",
+        ),
+        voorspel(
+            """
+            import copy
+            d = {"punten": [12, 15]}
+            e = copy.deepcopy(d)
+            f = d
+            e["punten"].append(9)
+            f["punten"].append(18)
+            print(d)
+            print(e)
+            """,
+            """
+            e is een diepe kopie: alles is nieuw, dus de 9 komt alleen in e. f is een alias van d,
+            dus de 18 komt in d (en f).
+            """,
+            boek="Examenstof: copy en deepcopy",
+        ),
     ],
 }

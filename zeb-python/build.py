@@ -36,14 +36,17 @@ VOLGORDE = [
     ("rekenen", "rekenen"),
     ("functies-basis", "functies_basis"),
     ("condities", "condities"),
+    ("labo1", "labo1"),
     ("while", "lus_while"),
     ("for", "lus_for"),
+    ("labo2", "labo2"),
     ("functies", "functies"),
     ("recursie", "recursie"),
     ("strings", "strings"),
     ("tuples", "tuples"),
     ("lists", "lists"),
     ("dictionaries", "dictionaries"),
+    ("labo4", "labo4"),
     ("sets", "sets"),
     ("bestanden", "bestanden"),
     ("exceptions", "exceptions"),
@@ -315,6 +318,16 @@ def laad():
             verwerk_oefening(oef, f"{key} oefening {j + 1}")
         niveaus.append(niv)
 
+    examen = importlib.import_module("examen")
+    for niv in niveaus:
+        is_stof, noot = examen.NIVEAUS.get(niv["key"], (True, ""))
+        niv["examen"] = is_stof
+        if noot:
+            niv["examen_noot"] = noot
+    for k in examen.NIVEAUS:
+        if k not in sleutels:
+            fout_melding("examen.py", f"onbekend niveau {k!r}")
+
     later = importlib.import_module("later").LATER
     for j, niv in enumerate(later):
         niv["nr"] = len(niveaus) + j
@@ -351,7 +364,7 @@ def laad():
                 migratie[oud_id] = nieuw_per_fp[fp]
 
     return {"niveaus": niveaus, "later": later, "spiekbrief": vakken, "instaptest": vragen,
-            "migratie": migratie}
+            "migratie": migratie, "examen": {"delen": examen.DELEN, "aantekening": examen.AANTEKENING}}
 
 
 # --------------------------------------------------------------------------- #

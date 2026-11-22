@@ -637,3 +637,12 @@ pre.uitvoer { margin: 0; }
 .legende { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; text-transform: none; letter-spacing: 0; font-weight: 600; }
 .legende .stip { width: 11px; height: 11px; border-radius: 3px; border: 1px solid var(--lijn); background: var(--kaart); margin-left: 8px; }
 .legende .stip:first-child { margin-left: 0; }
+.examendelen { display: flex; flex-direction: column; gap: 10px; }
+.examendeel { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; align-items: start; padding-top: 10px; border-top: 1px solid var(--lijn); }
+.examendeel:first-child { border-top: 0; padding-top: 0; }
+.examendeel .punten { display: flex; flex-direction: column; align-items: center; line-height: 1; }
+.examendeel .punten b { font-family: var(--f-hand); font-size: 2rem; color: var(--bic); }
+.examendeel .punten span { font-size: var(--t-xs); color: var(--inkt-zacht); }
+.examendeel .inleiding { font-size: var(--t-s); }
+.examendeel .app-hulp { font-size: var(--t-s); color: var(--groen); }
+.niveau-kaart.extra { opacity: 0.75; }

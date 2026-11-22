@@ -1,38 +1,46 @@
-"""Niveaus die nog komen. Ze staan al op het leerpad zodat je ziet wat er nog volgt.
-De hoofdstukken verwijzen naar het cursusboek "De Programmeursleerling"."""
+"""Niveaus die nog komen, volgens het leerstofoverzicht van de prof.
+Ze staan al op het leerpad zodat je ziet wat er nog volgt."""
 
 LATER = [
     {
-        "key": "binair",
-        "titel": "Binaire bestanden en bits",
-        "kort": "bytes, pointers, bitsgewijze operatoren",
-        "hoofdstuk": "18 en 19",
+        "key": "numpy",
+        "titel": "NumPy en matrices",
+        "kort": "arrays, rijen en kolommen",
+        "hoofdstuk": "hoorcollege 7 · labo 5",
         "spiek": [],
-        "inhoud": "Binaire bestanden openen met mode `\"rb\"` en `\"wb\"`, `seek()` en `tell()`, en rekenen met bits: `&`, `|`, `^`, `<<`, `>>`.",
+        "inhoud": "Rekenen met NumPy-arrays, matrices doorlopen met twee geneste loops, rijen en kolommen selecteren. Nodig voor de algoritmevraag over beeldverwerking (5 punten).",
     },
     {
-        "key": "objecten",
-        "titel": "Objecten en klassen",
-        "kort": "class, methodes, overerving",
-        "hoofdstuk": "20 tot 22",
+        "key": "beeld",
+        "titel": "Beeldverwerking",
+        "kort": "pixels, kleuren, filters",
+        "hoofdstuk": "hoorcollege 9 · practicum",
         "spiek": [],
-        "inhoud": "Een eigen `class` maken met `__init__` en methodes, objecten nesten, operator overloading (`__eq__`, `__add__`, ...) en overerving.",
+        "inhoud": "Een afbeelding als matrix van pixels: grijswaarden, spiegelen, draaien, filters. Het examen vraagt een variant van het practicum beeldverwerking.",
     },
     {
-        "key": "iteratoren",
-        "titel": "Iteratoren en generatoren",
-        "kort": "iter, next, yield",
-        "hoofdstuk": "23",
+        "key": "theorie-data",
+        "titel": "Theorie: bits, bytes en codering",
+        "kort": "hex, ASCII, UTF-8, rekenen met bits",
+        "hoofdstuk": "hoorcollege 6 en 9",
         "spiek": [],
-        "inhoud": "Hoe een for loop vanbinnen werkt (`iter()` en `next()`), generatoren met `yield` en de module `itertools`.",
+        "inhoud": "Decimaal naar hexadecimaal en terug, ASCII en UTF-8, rekenen met bits en bytes. Gesloten theorievragen.",
     },
     {
-        "key": "extra",
-        "titel": "Extra modules en formaten",
-        "kort": "command line, regex, CSV, JSON",
-        "hoofdstuk": "24 tot 27",
+        "key": "theorie-systeem",
+        "titel": "Theorie: computer, audio en bestanden",
+        "kort": "componenten, sampling, bestanden",
+        "hoofdstuk": "hoorcollege 3 en 8",
         "spiek": [],
-        "inhoud": "Command line argumenten, reguliere expressies (`re`), bestandsformaten (CSV, pickle, JSON) en nuttige modules zoals `datetime` en `collections`.",
+        "inhoud": "De componenten van een computersysteem, audio sampling, en hoe bestanden opgeslagen worden (ook binaire bestanden, H18). Gesloten theorievragen.",
+    },
+    {
+        "key": "theorie-rest",
+        "titel": "Theorie: paswoorden, complexiteit en AI",
+        "kort": "hashing, O-notatie, LLM's",
+        "hoofdstuk": "hoorcollege 10 tot 12",
+        "spiek": [],
+        "inhoud": "Beheer van paswoorden, de complexiteit van algoritmen, en het gastcollege over AI, LLM's en vibe coding. Gesloten theorievragen.",
     },
     {
         "key": "examen",
@@ -40,6 +48,6 @@ LATER = [
         "kort": "proefexamens op papier",
         "hoofdstuk": "",
         "spiek": [],
-        "inhoud": "Proefexamens met timer, enkel je spiekbrief als hulp. Dit niveau bouwen we met echte examenvragen van het vak.",
+        "inhoud": "Proefexamens zoals het echte examen: theorie, gesloten programmeervragen en twee algoritmes, met enkel de cheat sheet als hulp.",
     },
 ]

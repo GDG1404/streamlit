@@ -508,5 +508,94 @@ NIVEAU = {
             boek="Opgave 8.6",
             uitdaging=True,
         ),
+
+        voorspel(
+            """
+            teller = 0
+
+            def verhoog():
+                global teller
+                teller += 1
+
+            verhoog()
+            verhoog()
+            print(teller)
+            """,
+            "Door `global teller` past de functie de **globale** variabele aan. Twee keer verhogen: 2.",
+            boek="Examenstof: scope en levensduur",
+        ),
+        keuze(
+            "Wat gebeurt er als je dit uitvoert?",
+            [
+                "Het toont 10",
+                "Het toont 5",
+                "Een fout (UnboundLocalError): x is in f een lokale variabele die nog geen waarde heeft",
+                "Het toont 10 en daarna 5",
+            ],
+            2,
+            """
+            Omdat er in f een **toekenning** `x = 5` staat, is x in héél de functie lokaal, ook al
+            komt die toekenning pas na de `print`. Op het moment van de print heeft die lokale x nog
+            geen waarde.
+            """,
+            code="""
+            x = 10
+
+            def f():
+                print(x)
+                x = 5
+
+            f()
+            """,
+            boek="Examenstof: scope en levensduur",
+        ),
+        voorspel(
+            """
+            def f(lst):
+                lst.append(4)
+                lst = [0]
+                lst.append(5)
+                return lst
+
+            a = [1]
+            b = f(a)
+            print(a, b)
+            """,
+            """
+            Eerst is `lst` een alias van a: `append(4)` verandert dus ook a. Daarna wijst `lst = [0]`
+            naar een **nieuwe** list; vanaf dan raakt de functie a niet meer. a is `[1, 4]`, b is `[0, 5]`.
+            """,
+            tip="Teken op papier pijlen van de namen naar de lists.",
+            boek="Examenstof: scope en levensduur",
+        ),
+        voorspel(
+            """
+            def maak_teller():
+                n = 0
+                n += 1
+                return n
+
+            print(maak_teller(), maak_teller(), maak_teller())
+            """,
+            """
+            Een lokale variabele **leeft** maar zolang de functie loopt. Bij elke aanroep begint n
+            opnieuw bij 0. Dus drie keer 1.
+            """,
+            boek="Examenstof: scope en levensduur",
+        ),
+        voorspel(
+            """
+            x = 5
+
+            def f(x):
+                x = x * 2
+                return x
+
+            y = f(x)
+            print(x, y)
+            """,
+            "De parameter x is een **lokale** variabele van f. De globale x blijft 5; f geeft 10 terug.",
+            boek="Examenstof: scope en levensduur",
+        ),
     ],
 }
