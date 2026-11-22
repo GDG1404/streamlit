@@ -646,3 +646,4 @@ pre.uitvoer { margin: 0; }
 .examendeel .inleiding { font-size: var(--t-s); }
 .examendeel .app-hulp { font-size: var(--t-s); color: var(--groen); }
 .niveau-kaart.extra { opacity: 0.75; }
+.kortveld { min-height: 0; max-width: 22rem; }

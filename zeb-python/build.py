@@ -51,6 +51,9 @@ VOLGORDE = [
     ("sets", "sets"),
     ("bestanden", "bestanden"),
     ("exceptions", "exceptions"),
+    ("theorie-data", "theorie_data"),
+    ("theorie-systeem", "theorie_systeem"),
+    ("theorie-rest", "theorie_rest"),
 ]
 
 MAX_STAPPEN = 600
@@ -272,6 +275,16 @@ def verwerk_oefening(oef: dict, waar: str):
         oef["ingevuld"] = code
         oef["uitvoer"] = uit
         oef["stappen"] = stappen
+
+    elif t == "kort":
+        if not oef["antwoorden"] or not all(str(a).strip() for a in oef["antwoorden"]):
+            fout_melding(waar, "kort antwoord zonder aanvaarde antwoorden")
+        if "code" in oef and oef.get("draai", True):
+            uit, fout, stappen, _ = run(oef["code"], inputs, bestanden=bst)
+            if fout:
+                fout_melding(waar, f"code geeft fout {fout}")
+            oef["uitvoer"] = uit
+            oef["stappen"] = stappen
 
     elif t == "schrijf":
         sol = oef["oplossing"]

@@ -29,6 +29,7 @@
     fout: "Zoek de fout",
     aanvullen: "Vul aan",
     schrijf: "Schrijf op papier",
+    kort: "Kort antwoord",
   };
   const DAGDOEL = 10;
   const $app = document.getElementById("app");
@@ -1018,6 +1019,56 @@ self.onmessage = function (e) {
       });
     }
 
+    // ------------------------------------------------ kort antwoord
+    else if (oef.t === "kort") {
+      const normKort = (x) => String(x).toLowerCase().replace(/\s+/g, "").replace(/^0x/, "").replace(/,/g, ".").replace(/\.$/, "");
+      $lijf.innerHTML = `
+        ${oef.code ? codeHTML(oef.code) : ""}
+        <div class="blok">
+          <label class="label" for="kort-${oef.id}">Jouw antwoord</label>
+          <input id="kort-${oef.id}" class="antwoordveld kortveld" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Reken het eerst uit op papier">
+        </div>`;
+      const $in = $lijf.querySelector("input");
+      const $ctrl = maak(`<button type="button" class="knop">Controleer</button>`);
+      $acties.append($ctrl);
+      const tip = tipKnop();
+      if (tip) $acties.append(tip);
+      if (ctx.test) $acties.append(weetNiet(() => afsluiten("fout", true)));
+      function afsluiten(status, weet) {
+        $acties.innerHTML = "";
+        $in.readOnly = true;
+        const kop = status !== "fout" ? '<div class="notitie groen">Juist!</div>' : weet ? '<div class="notitie">Geen probleem, zo zit het:</div>' : '<div class="notitie rood">Het juiste antwoord is:</div>';
+        const andere = oef.antwoorden.length > 1 ? `<p class="inleiding">Ook goed: ${oef.antwoorden.slice(1).map((x) => "<code>" + esc(x) + "</code>").join(", ")}</p>` : "";
+        feedback(status === "fout" ? "fout" : "goed", `${kop}<div class="uitvoer">${esc(oef.antwoorden[0])}</div>${andere}<div class="tekst">${md(oef.uitleg)}</div>`);
+        if (oef.code && oef.stappen) {
+          const sk = stapKnop(oef.code, oef.stappen, oef.uitvoer);
+          if (sk) $fb.querySelector(".feedback").append(sk);
+        }
+        rond(status);
+      }
+      $ctrl.addEventListener("click", () => {
+        if (!$in.value.trim()) return;
+        pogingen++;
+        if (oef.antwoorden.some((a) => normKort(a) === normKort($in.value))) {
+          afsluiten(pogingen === 1 && !hulpGebruikt ? "goed" : "hulp");
+          return;
+        }
+        if (ctx.test) {
+          afsluiten("fout");
+          return;
+        }
+        feedback("fout", `<div class="notitie rood">Nog niet.</div><div class="tekst"><p>Reken het nog eens na op papier.</p></div>`);
+        if (pogingen >= 2) {
+          const toon = maak(`<button type="button" class="knop stil">Toon het antwoord</button>`);
+          toon.addEventListener("click", () => afsluiten("fout"));
+          $fb.querySelector(".feedback").append(toon);
+        }
+      });
+      $in.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") $ctrl.click();
+      });
+    }
+
     // ------------------------------------------------ schrijf
     else if (oef.t === "schrijf") {
       let gecontroleerd = 0;
@@ -1316,6 +1367,10 @@ self.onmessage = function (e) {
     if (kb) kb.addEventListener("click", () => kopieerTekst(samenvattingTekst(), null, () => { markeerBewaard(); viewStart(); }));
   }
 
+  function hoofdstukTekst(h) {
+    // "8" -> "cursus hoofdstuk 8"; "hoorcollege 7 ..." blijft zoals het is.
+    return /^\d/.test(String(h || "")) ? "cursus hoofdstuk " + h : String(h || "");
+  }
   function examenHTML() {
     const ex = DATA.examen;
     if (!ex) return "";
@@ -1350,7 +1405,7 @@ self.onmessage = function (e) {
           <div class="rij tussen"><h3>${esc(n.titel)}</h3>${status}</div>
           <div class="sub">${esc(n.kort)} · ${n.uitleg.length} uitlegkaarten · ${n.oefeningen.length} oefeningen</div>
           <div class="balkje${st.klaar ? " groen" : ""}"><span style="width:${Math.round((st.ok / st.totaal) * 100)}%"></span></div>
-          <div class="chips"><span class="chip">cursus hoofdstuk ${esc(n.hoofdstuk)}</span>${n.spiek.map((s) => `<span class="chip grijs">${esc(SPIEK_ID[s].naam)}</span>`).join("")}</div>
+          <div class="chips"><span class="chip">${esc(hoofdstukTekst(n.hoofdstuk))}</span>${n.spiek.map((s) => `<span class="chip grijs">${esc(SPIEK_ID[s].naam)}</span>`).join("")}</div>
         </div>
       </a>`;
     }).join("");
@@ -1359,7 +1414,7 @@ self.onmessage = function (e) {
         <div class="nr">${n.nr}</div>
         <div class="niveau-info">
           <div class="rij tussen"><h3>${esc(n.titel)}</h3><span class="chip grijs">binnenkort</span></div>
-          <div class="sub">${n.hoofdstuk ? "Cursus hoofdstuk " + esc(n.hoofdstuk) + ". " : ""}${inline(n.inhoud)}</div>
+          <div class="sub">${n.hoofdstuk ? esc(hoofdstukTekst(n.hoofdstuk)) + ". " : ""}${inline(n.inhoud)}</div>
         </div>
       </div>`
     ).join("");
@@ -1411,7 +1466,7 @@ self.onmessage = function (e) {
     const volg = NIV[n.nr + 1];
     $app.innerHTML = `
       <section class="kop">
-        <div class="oogje">Niveau ${n.nr} · cursus hoofdstuk ${esc(n.hoofdstuk)}</div>
+        <div class="oogje">Niveau ${n.nr} · ${esc(hoofdstukTekst(n.hoofdstuk))}</div>
         <h1>${esc(n.titel)}</h1>
         <p class="inleiding">${inline(n.doel)}</p>
         <div class="chips">${n.spiek.map((s) => `<a class="chip grijs" href="#spiek-${s}">Spiekbrief: ${esc(SPIEK_ID[s].naam)}</a>`).join("")}</div>

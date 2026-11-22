@@ -110,3 +110,16 @@ def schrijf(vraag, oplossing, uitleg, tests=None, ptests=None, start=None,
     if uitdaging:
         d["uitdaging"] = True
     return _extra(d, **extra)
+
+
+def kort(vraag, antwoorden, uitleg, code=None, tip=None, draai=True, **extra):
+    """'Kort antwoord' - een rekenvraag of begrip; Zeb typt het antwoord in.
+    antwoorden: alle aanvaarde antwoorden (hoofdletters, spaties en 0x tellen niet mee)."""
+    d = {"t": "kort", "vraag": t(vraag), "antwoorden": [str(a) for a in antwoorden], "uitleg": t(uitleg)}
+    if code:
+        d["code"] = c(code)
+    if tip:
+        d["tip"] = t(tip)
+    if not draai:
+        d["draai"] = False
+    return _extra(d, **extra)
