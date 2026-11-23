@@ -442,7 +442,8 @@ function overzicht_(s, klasId) {
     klassen: lijst,
     klasId: gekozen ? gekozen.id : '',
     doel: WEEKDOEL_MIN,
-    stappen: stappen.map(function (st) { return st.label; }),
+    modules: MODULES.map(function (m) { return { id: m.id, titel: m.titel }; }),
+    stappen: stappen.map(function (st) { return { module: st.module, oefening: st.oefening, vraag: st.vraag }; }),
     rijen: gekozen ? voortgangRijen_(gekozen.id, leerlingen, stappen) : [],
   };
 }
@@ -453,7 +454,7 @@ function alleStappen_() {
   MODULES.forEach(function (mod) {
     mod.oefeningen.forEach(function (oef) {
       oef.stappen.forEach(function (stap) {
-        lijst.push({ sleutel: mod.id + '/' + oef.id + '.' + stap.id, label: mod.titel + ' · ' + oef.titel + ' · ' + stap.prompt });
+        lijst.push({ sleutel: mod.id + '/' + oef.id + '.' + stap.id, module: mod.titel, oefening: oef.titel, vraag: stap.prompt });
       });
     });
   });
@@ -479,26 +480,34 @@ function voortgangRijen_(klasId, leerlingen, stappen) {
     const id = String(l.id);
     const eigen = perLeerling[id];
     const gedaan = new Set();
-    const flags = {}; // per stap: heeft deels juist / fout gehad
-    let laatste = 0, seconden = 0;
+    const fout = {}; // per stap: de foute en deels juiste antwoorden, in de volgorde waarin ze gegeven zijn
+    let laatste = 0, seconden = 0, aantalFout = 0;
     eigen.forEach(function (p) {
       const sleutel = p.module + '/' + p.stap;
       laatste = Math.max(laatste, Number(p.tijd));
       seconden += Number(p.seconden) || 0;
       const score = Number(p.juist);
-      flags[sleutel] = flags[sleutel] || { half: false, no: false };
-      if (score === 1) gedaan.add(sleutel);
-      else if (score === 0.5) flags[sleutel].half = true;
-      else flags[sleutel].no = true;
+      if (score === 1) {
+        gedaan.add(sleutel);
+      } else {
+        aantalFout++;
+        (fout[sleutel] = fout[sleutel] || []).push({ antwoord: weergaveAntwoord_(p.antwoord), deels: score === 0.5 });
+      }
     });
     const huidig = bepaalHuidig_(gedaan);
     const huidigSleutel = huidig ? huidig.mod.id + '/' + huidig.sleutel : '';
     const heat = stappen.map(function (st) {
-      if (gedaan.has(st.sleutel)) return 'ok';
+      const f = fout[st.sleutel];
+      if (gedaan.has(st.sleutel)) return f ? 'okfout' : 'ok'; // okfout: pas juist na fouten
       if (st.sleutel === huidigSleutel) return 'cur';
-      if (flags[st.sleutel] && flags[st.sleutel].half) return 'half';
-      if (flags[st.sleutel] && flags[st.sleutel].no) return 'no';
+      if (f && f.some(function (x) { return x.deels; })) return 'half';
+      if (f) return 'no';
       return '';
+    });
+    // Ook na afloop blijft zichtbaar waar de leerling fouten maakte.
+    const fouten = [];
+    stappen.forEach(function (st, i) {
+      if (fout[st.sleutel]) fouten.push({ stap: i, klaar: gedaan.has(st.sleutel), antwoorden: fout[st.sleutel] });
     });
     return {
       id: id,
@@ -511,6 +520,8 @@ function voortgangRijen_(klasId, leerlingen, stappen) {
       laatste: laatste ? new Date(laatste).toLocaleString('nl-BE') : '—',
       huidig: huidig ? huidig.oef.titel + ' – ' + huidig.stap.prompt : 'klaar',
       heat: heat,
+      aantalFout: aantalFout,
+      fouten: fouten,
     };
   });
 }

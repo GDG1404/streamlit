@@ -110,10 +110,16 @@ table.t td.fout-tekst{white-space:normal;min-width:200px}
 .mdot.l0{background:var(--seyes)}
 .mdot.l1{background:var(--rouge-soft);border-color:var(--rouge)}
 .mdot.l2{background:var(--ambre-soft);border-color:var(--ambre)}
+.mdot.l3{background:var(--vert);border:3px solid var(--rouge)}
 .mdot.l4{background:var(--vert)}
 .mdot.cur{background:var(--encre-soft);border:2px solid var(--encre)}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:.82rem;color:var(--muted);align-items:center}
 .legend span{display:inline-flex;gap:6px;align-items:center}
+table.t tr.klik{cursor:pointer}
+table.t tr.klik:hover td,table.t tr.gekozen td{background:var(--encre-soft)}
+.naam-knop{border:0;background:0 0;padding:0;font-weight:700;color:var(--encre);text-decoration:underline;text-underline-offset:3px}
+.antw{display:inline-block;font-style:normal;font-family:var(--f-mono);font-size:.85rem;background:var(--rouge-soft);color:var(--rouge);border-radius:6px;padding:1px 8px;margin:2px 6px 2px 0;white-space:nowrap}
+.antw.d{background:var(--ambre-soft);color:var(--ambre)}
 .melding{background:var(--lime-soft);border:1px solid var(--lime);padding:12px 14px;border-radius:8px}
 .gevaar{border:1.5px dashed var(--rouge);background:var(--rouge-soft);border-radius:var(--r);padding:16px}
 .deel-lijst{display:flex;flex-direction:column;gap:8px}
@@ -288,17 +294,35 @@ table.t td.fout-tekst{white-space:normal;min-width:200px}
       <span><i class="mdot l0"></i> nog niet begonnen</span>
       <span><i class="mdot l1"></i> fouten gemaakt</span>
       <span><i class="mdot l2"></i> deels juist</span>
-      <span><i class="mdot l4"></i> klaar</span>
+      <span><i class="mdot l3"></i> klaar, na fouten</span>
+      <span><i class="mdot l4"></i> klaar, meteen juist</span>
       <span><i class="mdot cur"></i> nu bezig</span>
+      <span>· Klik op een leerling om de fouten te zien.</span>
     </div>
     <div class="tblwrap">
       <table class="t">
         <thead><tr>
-          <th>Leerling</th><th>Voortgang</th><th>Deze week</th><th>Totaal</th><th>Laatste activiteit</th><th>Nu bij</th>
+          <th>Leerling</th><th>Voortgang</th><th>Fouten</th><th>Deze week</th><th>Totaal</th><th>Laatste activiteit</th><th>Nu bij</th>
           <th id="k-heat-kop" class="hc"></th>
         </tr></thead>
         <tbody id="k-voortgang"></tbody>
       </table>
+    </div>
+    <div id="k-detail" class="card section" hidden>
+      <div class="section-head">
+        <h2 id="k-detail-titel"></h2>
+        <button class="btn ghost sm" id="k-detail-sluit" type="button">Sluiten</button>
+      </div>
+      <p id="k-detail-samenvatting" class="small muted"></p>
+      <div class="tblwrap" id="k-detail-wrap">
+        <table class="t">
+          <thead><tr><th>Stap</th><th>Oefening</th><th>Vraag</th><th>Resultaat</th><th>Foute antwoorden, in volgorde</th></tr></thead>
+          <tbody id="k-detail-tbody"></tbody>
+        </table>
+      </div>
+      <div class="legend">
+        <span><i class="antw">fout</i></span><span><i class="antw d">deels juist</i></span>
+      </div>
     </div>
   </div>
 
@@ -342,12 +366,10 @@ table.t td.fout-tekst{white-space:normal;min-width:200px}
   <!-- Fouten -->
   <div class="section" data-panel="fouten" hidden>
     <div class="row">
-      <select id="k-module" class="inp kort">
-        <option value="tweedegraad">Tweedegraadsvergelijkingen</option>
-        <option value="topvorm">De topvorm van een parabool</option>
-      </select>
+      <select id="k-module" class="inp kort"></select>
       <button class="btn" id="k-knop-fouten" type="button">Toon fouten</button>
     </div>
+    <p class="small muted">Dit zijn de fouten van de hele klas samen. De fouten van één leerling zie je bij Voortgang: klik op de naam.</p>
     <div class="tblwrap">
       <table class="t">
         <thead><tr><th>Oefening</th><th>Stap</th><th>Pogingen</th><th>Fouten</th><th>Meest gegeven antwoorden</th></tr></thead>
@@ -718,6 +740,7 @@ document.getElementById('kies-leerkracht').onclick = function () { toonScherm('k
   var $ = function (id) { return document.getElementById(id); };
   var token = null;
   var klassen = [], klasId = '', rijen = [], stappen = [], weekDoel = 30;
+  var detailId = ''; // leerling waarvan de fouten open staan
   var volgnr = 0, lopend = 0;
 
   // Roept een serverfunctie aan en geeft een Promise terug.
@@ -748,6 +771,10 @@ document.getElementById('kies-leerkracht').onclick = function () { toonScherm('k
     var m = $('k-code-melding');
     m.hidden = false;
     m.textContent = tekst;
+  }
+  function stapLabel(k) {
+    var st = stappen[k];
+    return st ? st.module + ' · ' + st.oefening + ' · ' + st.vraag : '';
   }
   function gekozenKlas() {
     for (var i = 0; i < klassen.length; i++) if (klassen[i].id === klasId) return klassen[i];
@@ -803,7 +830,20 @@ document.getElementById('kies-leerkracht').onclick = function () { toonScherm('k
     if (andereKlas) {
       $('k-fouten').innerHTML = '';
       $('k-code-melding').hidden = true;
+      detailId = '';
     }
+
+    // Modules voor "Veelgemaakte fouten", rechtstreeks uit Modules.gs.
+    var modSel = $('k-module');
+    var gekozenMod = modSel.value;
+    modSel.innerHTML = '';
+    (r.modules || []).forEach(function (m) {
+      var o = document.createElement('option');
+      o.value = m.id; o.textContent = m.titel;
+      modSel.append(o);
+    });
+    if (gekozenMod) modSel.value = gekozenMod;
+    if (!modSel.value && modSel.options.length) modSel.selectedIndex = 0;
 
     var k = gekozenKlas();
     $('k-klas-info').textContent = !k ? ''
@@ -824,8 +864,9 @@ document.getElementById('kies-leerkracht').onclick = function () { toonScherm('k
   }
   // Niets van de vorige leerkracht laten staan.
   afmeldActies.push(function () {
-    token = null; klassen = []; klasId = ''; rijen = []; stappen = [];
+    token = null; klassen = []; klasId = ''; rijen = []; stappen = []; detailId = '';
     $('k-code-melding').hidden = true;
+    $('k-detail').hidden = true;
     $('k-fouten').innerHTML = '';
   });
 
@@ -901,6 +942,25 @@ document.getElementById('kies-leerkracht').onclick = function () { toonScherm('k
 
     rijen.forEach(function (l) {
       var tr = document.createElement('tr');
+      tr.className = 'klik' + (l.id === detailId ? ' gekozen' : '');
+      tr.onclick = function () { toonDetail(l.id); };
+      var naamTd = document.createElement('td');
+      var naamKnop = document.createElement('button');
+      naamKnop.type = 'button';
+      naamKnop.className = 'naam-knop';
+      naamKnop.textContent = l.naam;
+      naamTd.append(naamKnop);
+
+      var foutTd = document.createElement('td');
+      if (l.laatste === '—') {
+        foutTd.textContent = '—';
+      } else {
+        var fp = document.createElement('span');
+        fp.className = 'pill ' + (l.aantalFout ? 'a' : 'g');
+        fp.textContent = l.aantalFout ? l.aantalFout + (l.aantalFout === 1 ? ' fout' : ' fouten') : 'geen';
+        foutTd.append(fp);
+      }
+
       var voortgangTd = document.createElement('td');
       var wrap = document.createElement('div');
       wrap.style.display = 'flex'; wrap.style.gap = '8px'; wrap.style.alignItems = 'center';
@@ -922,13 +982,13 @@ document.getElementById('kies-leerkracht').onclick = function () { toonScherm('k
       pill.textContent = l.weekMin + ' / ' + weekDoel + ' min';
       weekTd.append(pill);
 
-      tr.append(cel(l.naam), voortgangTd, weekTd, cel(l.minuten + ' min'), cel(l.laatste), cel(l.huidig, 'fout-tekst'));
+      tr.append(naamTd, voortgangTd, foutTd, weekTd, cel(l.minuten + ' min'), cel(l.laatste), cel(l.huidig, 'fout-tekst'));
       l.heat.forEach(function (status, k) {
         var td = document.createElement('td');
         td.className = 'hc';
         var d = document.createElement('i');
-        d.className = 'mdot ' + ({ ok: 'l4', half: 'l2', no: 'l1', cur: 'cur' }[status] || 'l0');
-        d.title = (stappen[k] || '') + ' – ' + (status === 'ok' ? 'klaar' : status === 'cur' ? 'nu bezig' : status === 'half' ? 'deels juist' : status === 'no' ? 'fouten' : 'nog niet begonnen');
+        d.className = 'mdot ' + ({ ok: 'l4', okfout: 'l3', half: 'l2', no: 'l1', cur: 'cur' }[status] || 'l0');
+        d.title = stapLabel(k) + ' – ' + ({ ok: 'klaar, meteen juist', okfout: 'klaar, na fouten', cur: 'nu bezig', half: 'deels juist', no: 'fouten' }[status] || 'nog niet begonnen');
         td.append(d);
         tr.append(td);
       });
@@ -939,11 +999,62 @@ document.getElementById('kies-leerkracht').onclick = function () { toonScherm('k
       var td = cel(klassen.length
         ? 'Nog geen leerlingen in deze klas.'
         : 'Je hebt nog geen klassen. Maak er een aan bij "Klassen en leerlingen", of vraag een collega om een klas met je te delen.', 'muted fout-tekst');
-      td.colSpan = 6;
+      td.colSpan = 7;
       leeg.append(td);
       tbody.append(leeg);
     }
+    toonDetailKaart();
   }
+
+  // Fouten van één leerling: per stap de foute en deels juiste antwoorden, in volgorde.
+  // Blijft zichtbaar als de leerling de stap daarna toch juist had, of alles al af heeft.
+  function toonDetail(id) {
+    detailId = id;
+    toonVoortgang();
+    $('k-detail').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  function toonDetailKaart() {
+    var l = null;
+    for (var j = 0; j < rijen.length; j++) if (rijen[j].id === detailId) l = rijen[j];
+    $('k-detail').hidden = !l;
+    if (!l) { detailId = ''; return; }
+
+    $('k-detail-titel').textContent = 'Fouten van ' + l.naam;
+    var stand = l.laatste === '—' ? 'Nog niet begonnen.'
+      : l.huidig === 'klaar' ? 'Heeft alles afgewerkt.'
+      : 'Nu bij: ' + l.huidig + '.';
+    var aantal = l.aantalFout
+      ? ' ' + l.aantalFout + (l.aantalFout === 1 ? ' fout of deels juist antwoord' : ' foute of deels juiste antwoorden')
+        + ' in ' + l.fouten.length + (l.fouten.length === 1 ? ' stap.' : ' stappen.')
+      : (l.laatste === '—' ? '' : ' Geen fouten gemaakt.');
+    $('k-detail-samenvatting').textContent = stand + aantal;
+
+    var tbody = $('k-detail-tbody');
+    tbody.innerHTML = '';
+    $('k-detail-wrap').hidden = !l.fouten.length;
+    l.fouten.forEach(function (f) {
+      var st = stappen[f.stap] || {};
+      var tr = document.createElement('tr');
+      var resTd = document.createElement('td');
+      var res = document.createElement('span');
+      res.className = 'pill ' + (f.klaar ? 'g' : 'r');
+      res.textContent = f.klaar ? 'later juist' : 'nog niet juist';
+      resTd.append(res);
+      var antwTd = document.createElement('td');
+      antwTd.className = 'fout-tekst';
+      f.antwoorden.forEach(function (a) {
+        var c = document.createElement('i');
+        c.className = 'antw' + (a.deels ? ' d' : '');
+        c.textContent = a.antwoord;
+        antwTd.append(c);
+      });
+      tr.append(cel(String(f.stap + 1), 'num'), cel((st.module || '') + ' · ' + (st.oefening || ''), 'fout-tekst'),
+        cel(st.vraag || '', 'fout-tekst'), resTd, antwTd);
+      tbody.append(tr);
+    });
+  }
+  $('k-detail-sluit').onclick = function () { detailId = ''; toonVoortgang(); };
 
   function toonLeerlingen() {
     var tbody = $('k-leerlingen');

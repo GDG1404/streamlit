@@ -56,6 +56,7 @@ Een collega met wie de klas gedeeld is, kan de voortgang en de veelgemaakte fout
 - Probeer in te loggen met de naam van een klasgenoot en de code van de eerste leerling: dat moet geweigerd worden.
 - Zet in het dashboard de code van een leerling terug met "Code resetten". Controleer dat de pincode-status "nog geen" wordt en dat de leerling opnieuw een code kiest.
 - Controleer in het dashboard de voortgang, de tijd, en de veelgemaakte fouten.
+- Laat een leerling een stap eerst fout en dan juist maken. Controleer in Voortgang dat de kolom Fouten dat telt, dat de stip groen met een rode rand is, en dat een klik op de naam de foute antwoorden toont, ook als de leerling alles af heeft.
 - Oefen een stap met twee velden (topvorm, nulpunten) met één goed en één fout antwoord: de pagina moet "deels juist" tonen, en het dashboard moet die stap als deels juist (oranje) zetten.
 - Laat de leerling een paar minuten actief oefenen: de weekbalk moet stijgen. Laat de pagina twee minuten stil staan en controleer dat de tijd daarna niet verder oploopt.
 - Test de jaarwissel: zet in de editor tijdelijk de datum-controle in `jaarwissel` uit (of roep `wisLeerlingdata_()` aan vanuit een eigen testfunctie; functies die op `_` eindigen staan niet in de keuzelijst van de editor) en controleer dat de gegevens verdwijnen. Herstel daarna de controle.
@@ -69,7 +70,9 @@ Een collega met wie de klas gedeeld is, kan de voortgang en de veelgemaakte fout
 - **Oefeningen:** komen uit "H2 lln van Geert". Tweedegraad: 15 oefeningen (2.2, 2.4 en 2.6, zonder de eerstegraadsvragen). Topvorm: 15 oefeningen. De eerste 9 komen uit de PDF (voorbeeld en 2.3, 2.5, 2.7). De laatste 6 (p10 t/m p15) staan niet in het boek; ze zijn extra toegevoegd in dezelfde stijl. Bij een tweedegraadsoefening zonder oplossing wordt de stap "oplossingen" overgeslagen. Bij de topvorm wordt de stap "nulpunten" overgeslagen als die er niet zijn.
 - **Testdata:** de oefeningen in `Modules.gs` hebben andere codes dan de allereerste versie. Wis daarom eerst de testdata met "Alles wissen", voordat je de link aan leerlingen geeft.
 - **Tempo:** na een juist antwoord kiest de leerling zelf "Volgende stap" of drukt op Enter. Er gaat niets vanzelf verder.
-- **Dashboard:** de stippen per leerling tonen per stap of die klaar is, deels juist, fout of nog niet begonnen. Het tabblad "Veelgemaakte fouten" toont de meest gegeven foute antwoorden per stap.
+- **Dashboard:** de stippen per leerling tonen per stap of die klaar is (meteen juist, of pas na fouten: groen met een rode rand), deels juist, fout of nog niet begonnen. De kolom **Fouten** telt de foute en deels juiste antwoorden.
+- **Fouten per leerling:** klik in Voortgang op een leerling. Je ziet per stap de foute en deels juiste antwoorden, in de volgorde waarin ze gegeven zijn, en of de leerling de stap daarna toch juist had. Dat blijft zichtbaar als de leerling alles af heeft.
+- **Veelgemaakte fouten:** dat tabblad toont de meest gegeven foute antwoorden per stap, voor de hele klas samen. De modules in de keuzelijst komen rechtstreeks uit `Modules.gs`.
 
 ## Let op
 
@@ -81,4 +84,4 @@ Een collega met wie de klas gedeeld is, kan de voortgang en de veelgemaakte fout
 - **Wissen door een leerkracht:** de wisknop van een leerkracht verwijdert alleen haar eigen klassen (ook als ze gedeeld zijn), niet de klassen die met haar gedeeld zijn. Alleen de jaarwissel wist alles.
 - **Jaarwissel:** de dagelijkse controle wist alleen op 1 september. (In de vorige versie wiste ze elke dag van september opnieuw.)
 - **Gegevens en privacy:** dezelfde regels gelden als bij het eerdere platform. Vraag de ICT-coördinator of de DPO na of Google Workspace hiervoor is goedgekeurd.
-- **Nieuwe module:** voeg de oefeningen toe aan `MODULES` in `Modules.gs`, en voeg een keuze toe aan de fouten-selectie (`k-module`) in `Oefenpad.html`.
+- **Nieuwe module:** voeg de oefeningen toe aan `MODULES` in `Modules.gs`. Het dashboard neemt ze vanzelf over.
