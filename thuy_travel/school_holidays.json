@@ -1,0 +1,25 @@
+{
+  "_note": "Pas deze data gerust aan. 'verified' = nagekeken bij de officiële bron. De agent controleert niet-geverifieerde data zelf online (vlaanderen.be / rijksoverheid.nl) voordat hij ze gebruikt.",
+  "regions": {
+    "vlaanderen": {
+      "label": "Vlaanderen",
+      "source": "https://www.vlaanderen.be/onderwijs-en-vorming/wat-mag-en-moet-op-school/schoolvakanties-vrije-dagen-en-afwezigheden/schoolvakanties",
+      "holidays": [
+        {"name": "Kerstvakantie", "start": "2026-12-19", "end": "2027-01-03", "verified": false},
+        {"name": "Krokusvakantie", "start": "2027-02-06", "end": "2027-02-21", "verified": false},
+        {"name": "Paasvakantie", "start": "2027-03-27", "end": "2027-04-11", "verified": false},
+        {"name": "Zomervakantie", "start": "2027-07-01", "end": "2027-08-31", "verified": false}
+      ]
+    },
+    "nl_zuid": {
+      "label": "Nederland - regio Zuid (Eindhoven)",
+      "source": "https://www.rijksoverheid.nl/onderwerpen/schoolvakanties/overzicht-schoolvakanties-per-schooljaar/overzicht-schoolvakanties-2026-2027",
+      "holidays": [
+        {"name": "Kerstvakantie", "start": "2026-12-19", "end": "2027-01-03", "verified": true},
+        {"name": "Voorjaarsvakantie", "start": "2027-02-13", "end": "2027-02-21", "verified": true},
+        {"name": "Meivakantie", "start": "2027-04-24", "end": "2027-05-02", "verified": true},
+        {"name": "Zomervakantie", "start": "2027-07-24", "end": "2027-09-05", "verified": false}
+      ]
+    }
+  }
+}
