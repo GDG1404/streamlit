@@ -14,7 +14,8 @@ Je stelt je vraag in een Streamlit-chat. De agent zelf draait op **Claude Manage
 | Weekends en schoolvakanties | `school_holidays.json` (zelf aan te passen) + tool `list_weekends` |
 | Vluchtprijzen | Ryanair fare-finder: live prijzen, maar een **niet-officiële** API |
 | Treinprijzen | SNCF en Trainline hebben geen publieke prijs-API. De agent zoekt de prijzen op het web (`web_search`/`web_fetch`) en vermeldt altijd de bron. Vindt hij geen live prijs, dan zegt hij dat en geeft hij de boekingslink. |
-| Andere maatschappijen | Transavia, Wizz Air en TUI zoekt de agent op het web |
+| Transavia / Wizz Air | Geen publieke prijs-API: de agent zoekt op transavia.com, wizzair.com en vergelijkers, met bron-URL |
+| Sluiting Eindhoven | **EIN is dicht van 1 feb t/m 18 jul 2027.** De agent wijkt dan uit naar Weeze (NRN), Brussel-Charleroi (CRL) of Maastricht (MST) |
 
 De drie eigen tools (`list_weekends`, `search_ryanair_weekend`, `train_search_info`) draaien **op je eigen computer**, in de Streamlit-app. De agent kan op het web alleen de sites uit `config.py` → `WEB_DOMAINS` bereiken. Bash en bestandstools staan uit.
 

@@ -11,6 +11,12 @@ from datetime import date, timedelta
 
 import requests
 
+# Eindhoven Airport is dicht voor renovatie van de landingsbaan (bron: transavia.com,
+# "Tijdelijke sluiting Eindhoven Airport 2027"). Uitwijken: Weeze (NRN, Ryanair),
+# Brussel-Charleroi (CRL, Ryanair + Wizz Air), Maastricht (MST, Transavia).
+EIN_CLOSED = ("2027-02-01", "2027-07-18")
+ALTERNATIVE_AIRPORTS = {"NRN": "Weeze", "CRL": "Brussel-Charleroi", "MST": "Maastricht"}
+
 FARE_FINDER_URL = "https://services-api.ryanair.com/farfnd/v4/roundTripFares"
 HEADERS = {"User-Agent": "Mozilla/5.0 (thuy-travel)", "Accept": "application/json"}
 

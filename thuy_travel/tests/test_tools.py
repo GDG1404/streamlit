@@ -158,3 +158,14 @@ def test_ask_loop_runs_custom_tools_and_stops_on_idle():
     assert sent[0]["type"] == "user.message"
     assert sent[1]["type"] == "user.custom_tool_result" and sent[1]["custom_tool_use_id"] == "sevt_1"
     assert "is_error" not in sent[1]
+
+
+def test_ryanair_tool_warns_when_eindhoven_closed(monkeypatch):
+    import tools
+
+    monkeypatch.setitem(tools._HANDLERS, "search_ryanair_weekend", lambda **kw: [])
+    out, err = run_tool("search_ryanair_weekend", {"friday": "2027-02-12", "sunday": "2027-02-14"})
+    data = json.loads(out)
+    assert not err and "gesloten" in data["opmerking"] and "CRL" in data["opmerking"]
+    out, _ = run_tool("search_ryanair_weekend", {"friday": "2027-02-12", "sunday": "2027-02-14", "origin": "CRL"})
+    assert "gesloten" not in json.loads(out)["opmerking"]

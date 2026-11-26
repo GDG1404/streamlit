@@ -57,7 +57,8 @@ PRESETS = {
     "✈️ Vliegen vanuit Eindhoven": (
         "Zoek vluchten vanuit Eindhoven naar een bestemming dichtbij voor een weekend "
         f"(vrijdag heen, zondag terug) in de schoolvakanties van regio '{region}'. "
-        f"Budget: {flight_budget} EUR retour per persoon."
+        f"Budget: {flight_budget} EUR retour per persoon. Neem Ryanair, Transavia en "
+        "Wizz Air mee, en gebruik uitwijkluchthavens als Eindhoven gesloten is."
     ),
     "🔀 Vergelijk beide": (
         f"Vergelijk voor de schoolvakantieweekends (regio '{region}') een treinweekend "

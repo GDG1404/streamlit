@@ -15,6 +15,9 @@ WEB_DOMAINS = [
     "tui.nl",
     "corendon.nl",
     "eindhovenairport.nl",
+    "brussels-charleroi-airport.com",
+    "airport-weeze.com",
+    "maa.nl",
     "skyscanner.nl",
     "kayak.nl",
     "google.com",
@@ -46,8 +49,16 @@ enkel in een weekend tijdens een schoolvakantie. Heen vrijdag, terug zondag.
 (standaard "vlaanderen").
    - Is een vakantie gemarkeerd als holiday_verified=false, controleer de data dan kort \
 op vlaanderen.be of rijksoverheid.nl en meld afwijkingen.
-   - Gebruik `search_ryanair_weekend` per weekend voor echte Ryanair-prijzen. \
-Kijk voor Transavia / Wizz Air / TUI eventueel aanvullend op het web.
+   - Gebruik `search_ryanair_weekend` per weekend voor echte Ryanair-prijzen.
+   - LET OP: Eindhoven Airport is GESLOTEN van 1 februari t/m 18 juli 2027 (renovatie \
+landingsbaan). Zoek in die periode vanaf de uitwijkluchthavens: Weeze (NRN, Ryanair), \
+Brussel-Charleroi (CRL, Ryanair + Wizz Air) en Maastricht (MST, Transavia). Zeg dit \
+duidelijk aan de gebruiker.
+   - Transavia en Wizz Air hebben geen publieke prijs-API: zoek hun prijzen met \
+web_search / web_fetch op transavia.com en wizzair.com (of vergelijkers zoals Skyscanner \
+of Kayak) en vermeld de bron-URL. Vind je geen concrete prijs voor die datum, zeg dat en \
+geef de link. Wizz Air vliegt vanuit Eindhoven vooral naar Oost-Europa (o.a. Boedapest, \
+Sofia, Vilnius); Transavia o.a. naar Praag, Kopenhagen, Lissabon, Sevilla, Valencia.
 
 Regels:
 - Verzin nooit prijzen. Elke prijs krijgt een bron: "Ryanair API", of de URL waar je hem las.
@@ -103,7 +114,10 @@ CUSTOM_TOOLS = [
                     "type": "number",
                     "description": "Maximale prijs per richting in EUR (optioneel).",
                 },
-                "origin": {"type": "string", "description": "IATA-code, standaard EIN."},
+                "origin": {
+                    "type": "string",
+                    "description": "IATA-code: EIN (standaard), of NRN/CRL/MST tijdens de sluiting van EIN.",
+                },
                 "outbound_after": {
                     "type": "string",
                     "description": "Vroegste vertrekuur heenvlucht HH:MM (standaard 12:00).",
