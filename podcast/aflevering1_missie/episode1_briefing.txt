@@ -70,11 +70,11 @@ The flight computer is a Teensy 4.1: a small and fast microcontroller.
 
 The sensors:
 - BMP390: air pressure and temperature. From the pressure: the height.
-  Once per second.
+  20 times per second.
 - LSM6DSO: acceleration, 416 times per second. We use it for the vibrations
   (with an FFT, see below) and for the biggest shock in each second. It
   measures up to 16 g.
-- BNO055: how the can turns and tilts (orientation). 100 times per second.
+- BNO055: how the can turns and tilts (orientation). 10 times per second.
 - GPS: the position, and how fast the can drifts with the wind.
 - A small microphone: how loud it is.
 - An RFM95W radio: LoRa radio on 868 MHz.
@@ -229,6 +229,8 @@ Problems we found and solved:
    for about a quarter of a second, so measurements were missing. The fix: the
    radio now sends in the background, and we use the fixed measuring rate.
    Now the frequency is right within 0.1 Hz.
+   (Later we found a second cause of wrong frequencies, a slow sensor bus.
+   Episode 2 tells that story. It is solved too.)
 2. A loose cable. When the USB cable of the receiver came loose, the logging
    program stopped. Now it waits and continues in the same file.
 3. A wrong average. Screen 1 showed a Cd that was 10 percent too high. It took
