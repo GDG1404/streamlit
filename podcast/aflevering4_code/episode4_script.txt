@@ -1,0 +1,575 @@
+READY FOR THE ENGINEERS
+Episode 4: Our code, its safety nets, and how we know it tells the truth
+Script for the podcast about our CanSat 2027 project
+
+This is a conversation between two people:
+- ENGINEER: a space engineer, a member of the jury. Friendly and curious, but
+  she or he asks hard questions, like a real jury. This engineer writes
+  software for satellites.
+- STUDENT: a member of our CanSat team, who knows the flight code on the
+  Teensy and the dashboards on the laptop.
+
+Topics of this episode:
+1. Where our code comes from: last year's mission, and help from an AI
+   assistant.
+2. How the flight code on the Teensy works.
+3. What we changed compared to last year, and why.
+4. The safety nets in the flight code: "what if ...?"
+5. From the CanSat to the screen: the receiver and the logger.
+6. The dashboards: "show only what was measured".
+7. The safety nets in the dashboards: "what if ...?"
+8. How we test that the dashboards do not invent anything.
+9. Quick questions from the jury.
+10. The numbers to remember, and a word list.
+
+Important: our CanSat has not flown yet. Some numbers come from a PRACTICE
+FLIGHT, a flight that we calculated with physics on the computer, or from
+COMPUTER TESTS. We always say where a number comes from.
+
+
+PART 1. WHERE OUR CODE COMES FROM
+
+ENGINEER: Welcome to "Ready for the Engineers". Today we talk about software.
+In space, a lot of missions fail because of software, not because of
+hardware. So I want to know: do you understand your own code?
+
+STUDENT: That is the goal of this episode. We have two kinds of code. The
+flight code runs on the Teensy, inside the CanSat. It is written in Arduino,
+a kind of C++. The ground code runs on the laptops: a logger and three
+dashboards, written in Python.
+
+ENGINEER: Did you write all of it yourselves?
+
+STUDENT: No, and we say that honestly. We started from the flight code of
+last year's CanSat mission. And we used an AI assistant to help us improve
+the code and to rewrite the dashboards.
+
+ENGINEER: An AI writes code very fast. But an AI can also make mistakes that
+look very convincing. How do you deal with that?
+
+STUDENT: That is exactly why we test so much. Our rule is: we never trust a
+number because it looks good. We test with a known answer. If we put in a
+vibration of 37 hertz, the screen must show 37 hertz. If the practice flight
+goes to 955 metres, the screen must show 955 metres. And we read the code
+ourselves, so we can explain it.
+
+ENGINEER: Good. In my work we call that verification: you prove that the
+software does what it should do.
+
+
+PART 2. HOW THE FLIGHT CODE WORKS
+
+ENGINEER: Explain the flight code. Start at the beginning.
+
+STUDENT: An Arduino program has two parts. "setup" runs once, when the
+CanSat is switched on. "loop" runs again and again, thousands of times per
+second.
+
+ENGINEER: What happens in setup?
+
+STUDENT: The Teensy starts every part: the barometer, the BNO055, the
+LSM6DSO, the GPS, the radio and the SD card. It opens a new file on the SD
+card. It checks that every sensor answers. Then it beeps: three short beeps
+means "ready".
+
+ENGINEER: And the loop?
+
+STUDENT: The most important rule of the loop is: it never waits. Every step is
+short. Every 5 milliseconds it fetches the new vibration measurements. Every
+50 milliseconds it reads the barometer. Every 100 milliseconds the BNO055.
+The microphone all the time. And once per second it does the big step: it
+reads the GPS, checks if there is a launch or a landing, writes one line on
+the SD card and sends one radio packet.
+
+ENGINEER: Why is "never wait" so important?
+
+STUDENT: Because the vibration sensor measures about 417 times per second. If
+the loop waits for something, for example for the radio, measurements get
+lost. Then the FFT, the frequency calculation, gives wrong frequencies. That
+really happened to us. I will explain it in a minute.
+
+ENGINEER: What is in one line on the SD card?
+
+STUDENT: 34 values: the time in milliseconds since the start, the
+temperature, the pressure, the height, the GPS position and time, the
+gyroscope, the acceleration, the orientation, the vibration results, the
+sound level, the biggest shock of that second, and the drift of the GPS. The
+radio packet has 19 of those values.
+
+ENGINEER: Can a student change the code without breaking it?
+
+STUDENT: The settings are at the top, in capital letters. For example: the
+radio frequency, the sea-level pressure, how much higher means a launch, and
+how long the flight lasts. A student changes a setting there, not deep in the
+code. And on the receiver, the radio settings must be exactly the same.
+
+
+PART 3. WHAT WE CHANGED COMPARED TO LAST YEAR
+
+ENGINEER: What did you change in last year's code?
+
+STUDENT: A lot. I will give the five most important changes.
+
+ENGINEER: Go ahead.
+
+STUDENT: One. Last year, if one sensor did not answer at the start, the code
+stopped completely. It waited forever. So nothing was saved and nothing was
+sent. Now the code skips that sensor, gives three long beeps, and continues
+with the others.
+
+ENGINEER: That is a big one. Two?
+
+STUDENT: Two. Last year every start wrote in the same file. After a restart,
+the new data came at the end of the old file, with a second header line in
+the middle. Now every start makes a new file: cansat27_000, cansat27_001,
+and so on. An old measurement is never overwritten.
+
+ENGINEER: Three?
+
+STUDENT: Three. Last year, sending a radio packet stopped the whole program
+for about a quarter of a second. During that time, no vibrations were
+measured. That made the frequencies about 15 percent too low: 25 hertz became
+21 hertz. Now the radio sends in the background, and the loop goes on.
+
+ENGINEER: Four?
+
+STUDENT: Four. In November we checked the code again, line by line. The
+sensor bus, I2C, ran slower than we thought: 100 kilohertz instead of 400.
+So the vibration sensor was read less than half as often as the FFT
+expected. In our computer simulation, a vibration of 37 hertz came out as 82
+hertz. Now the sensor keeps every measurement in its own memory, the FIFO,
+and the Teensy fetches them. The same simulation now gives 37.0 hertz.
+
+ENGINEER: And five?
+
+STUDENT: Five. The barometer. The library always gave the previous
+measurement, one second old, and its filter was very slow. In the simulation
+the old code said 887 metres for a flight to 955 metres, and 8 seconds too
+late. Now we read it 20 times per second, and it says 954 metres, on time.
+Episode 2 tells those stories in more detail.
+
+
+PART 4. THE SAFETY NETS IN THE FLIGHT CODE
+
+ENGINEER: Now the part I like most. In space, we say: plan for things to go
+wrong. What are your safety nets? Let me ask "what if" questions. What if a
+sensor is broken at the start?
+
+STUDENT: The code tries five times. If the sensor still does not answer, it
+gives three long beeps and marks that sensor as "not OK". The rest keeps
+working. The Serial Monitor shows "FOUT" next to that sensor, Dutch for
+"error". In the file, the values of that sensor stay at a fixed value, so we
+can see it.
+
+ENGINEER: What if there is no SD card?
+
+STUDENT: Then the CanSat still measures and still sends by radio. The ground
+station saves everything. Only the full data of the SD card is missing.
+
+ENGINEER: What if the power fails during the flight?
+
+STUDENT: The file on the SD card is saved every half second. So we lose at
+most about half a second of data. When the CanSat starts again, it makes a
+new file. It does not write over the old one.
+
+ENGINEER: What if the radio is still busy with the previous packet?
+
+STUDENT: That should never happen: a packet takes about a quarter of a second,
+and we send once per second. But if it happens, the code skips the new packet
+and writes a message. It does not wait. And if the radio never says "done",
+the code gives up after 2 seconds and frees the radio.
+
+ENGINEER: What if the sensor bus does not work at the high speed? Long wires
+on a breadboard, for example.
+
+STUDENT: After the start the code checks that every sensor still answers at
+400 kilohertz. If not, it goes back to 100 kilohertz and says so: "I2C: 100
+kHz, LET OP". "Let op" means "watch out". With the FIFO memory, no vibration
+measurement is lost even then.
+
+ENGINEER: And what if the FIFO memory itself does not work?
+
+STUDENT: The code tests it at the start. It must hold about the right number
+of measurements, and the values must look like a normal measurement. If not,
+the code switches it off and reads the sensor itself, 416 times per second. If
+the FIFO stops during the measurement, the code notices it within a third of
+a second, and also switches to reading itself. If it misses a few
+measurements, it fills them in on a straight line, so the time scale of the
+FFT stays right.
+
+ENGINEER: What if a sensor gives a crazy value? A glitch?
+
+STUDENT: The barometer: a pressure below 300 or above 1100 hectopascal, or a
+temperature below minus 40 or above 85 degrees, is thrown away. We keep the
+last good value. And for the launch, one wrong value is not enough.
+
+ENGINEER: Tell me about the launch detection.
+
+STUDENT: The CanSat must be 50 metres higher than 5 seconds earlier, and that
+three seconds in a row. Last year one wrong reading was enough. That is
+dangerous, because six minutes after a "launch" the code closes the file and
+stops the radio. If that happens on the ground, you have no flight data.
+
+ENGINEER: And if it still happens? A false launch?
+
+STUDENT: Then there is a second safety net. After the "landing", the
+barometer keeps measuring. If a real launch comes later, the CanSat starts
+again: everything on, a new file, the buzzer silent.
+
+ENGINEER: And the end of the flight?
+
+STUDENT: Six minutes after the launch, but only when the CanSat lies still:
+less than 5 metres of change in 10 seconds. If it still hangs in the air, for
+example with a very slow parachute, it keeps measuring. After 30 minutes it
+always stops.
+
+ENGINEER: What if the GPS loses its position?
+
+STUDENT: The code checks that the position is fresh: not older than 3
+seconds. If it is older, the line on the SD card gets the time 00:00:00. That
+means "no fix". The radio sends a fixed position that the ground station
+recognises as "no fix". Last year the old position stayed, and it looked
+like a good one.
+
+ENGINEER: How do you see on the ground that the CanSat works well inside?
+
+STUDENT: Every 10 seconds the flight code prints a control line on the Serial
+Monitor. It says how many vibration measurements came in, and how many times
+the barometer was read. For example: "4170 measurements, 417 per second,
+barometer 200". If something is wrong, the line says "LET OP".
+
+ENGINEER: And how do you know which version runs on the CanSat?
+
+STUDENT: The first lines say "Vluchtcode versie" and the date. If that line
+is missing, an old version is on the Teensy.
+
+
+PART 5. FROM THE CANSAT TO THE SCREEN
+
+ENGINEER: Now the ground. How does a packet get to the screen?
+
+STUDENT: A Raspberry Pi Pico with the same radio receives the packet. It
+passes the packet over USB to the laptop, and adds two numbers: the RSSI, how
+strong the signal is, and the SNR, how far the signal is above the noise.
+Then our logger program writes every packet as one line in a file on the
+laptop. The dashboards read that file.
+
+ENGINEER: Why a file in the middle, and not straight to the screen?
+
+STUDENT: That is a safety net. The file is the truth. The logger only writes;
+it never stops for a screen. If a dashboard crashes or a window is closed by
+accident, the file keeps growing. You open the dashboard again, it reads the
+whole file, and it catches up in a few seconds. And three dashboards can read
+the same file at the same time.
+
+ENGINEER: What are the safety nets of the logger?
+
+STUDENT: Several. If the USB cable comes loose, the logger says so, tries
+again every 2 seconds, and continues in the same file. If nothing comes in
+for 5 seconds at the start, it warns that it is maybe the wrong port. If an
+old version of the code is on the Teensy, with fewer columns, it warns and
+does not save those lines, so we do not mix two formats. And a new
+measurement never overwrites an old file: the program asks for another name.
+
+ENGINEER: And the receiver itself?
+
+STUDENT: The Pico prints messages that start with a hash sign. For example:
+"no packet for 10 seconds", or "damaged packet". A damaged packet has a wrong
+check number, a CRC. The logger shows those messages, and counts the damaged
+packets, but it never saves a damaged packet as data.
+
+
+PART 6. THE DASHBOARDS: SHOW ONLY WHAT WAS MEASURED
+
+ENGINEER: Now the dashboards. You told me the AI rewrote them. How do you know
+they show the truth?
+
+STUDENT: First a principle. Our dashboards may only show what was measured.
+If a value is missing, the screen shows a dash, "—", and says why. It never
+fills in a nice number.
+
+ENGINEER: Was that not always so?
+
+STUDENT: No. We found three cases where the old dashboards showed things that
+were not true.
+The first: the vibration graph of the original dashboard was partly invented.
+It drew a nice spectrum, a curve around the strongest frequency, with random
+noise. It looked very real, but it was not measured. We replaced it with only
+the measured values.
+The second: when the GPS had no position, it sent a fixed placeholder
+position. The old screen 2 drew that as a real position. During a test on the
+table, the flight path jumped 138 kilometres.
+The third: screen 1 showed a parachute Cd that was 10 percent too high. It
+took the average of every second, also the seconds when the parachute was
+still opening.
+
+ENGINEER: Those are exactly the errors that are dangerous: they look
+believable. What does screen 1 show now, in short?
+
+STUDENT: Six big numbers at the top: height, vertical speed, temperature,
+pressure, vibration and the Cd. Graphs of the height and the acceleration. A
+strip with the vibrations of the whole flight, under the phases of the
+flight. The vibration per frequency band. The Cd and the descent speed. And
+the sound.
+
+ENGINEER: And screen 2?
+
+STUDENT: The position and the forces: the flight path in 3D or on a map, the
+distance from the start, the GPS position, a can in 3D that turns like the
+real one and shows the load per zone in colour, and the radio link: signal
+strength, packets received, and packets lost.
+
+ENGINEER: Where does the flight phase on the screen come from?
+
+STUDENT: From the data only: the height and the speed. The dashboard does not
+know the real phase. It works out the phase from the measurements, the same
+way it will do on the real day.
+
+
+PART 7. THE SAFETY NETS IN THE DASHBOARDS
+
+ENGINEER: Same game: "what if ...?" What if no data come in?
+
+STUDENT: At the top there is a dot. Green: data come in. After 3 seconds
+without data it turns orange, with "No data for 4 s". After 10 seconds it
+turns red, and the screen shows "NO SIGNAL" in big letters, with a tip: check
+the receiver and the logger window. When data come back, the warning
+disappears by itself.
+
+ENGINEER: But after the flight, the CanSat stops sending. Then the screen
+shouts "no signal" for nothing?
+
+STUDENT: No. The dashboard knows when the launch was. If the silence starts
+about six minutes after the launch, the warning says: "the CanSat stops
+sending 6 minutes after the launch". And the livestream says "End of
+transmission" with a grey dot, not a red one.
+
+ENGINEER: What if the dashboard cannot find the file?
+
+STUDENT: Then it shows a simulation, a fake flight, so you can still see the
+screen. But the title says it clearly: "SIMULATED TEST DATA". The title always
+says where the data come from: LIVE, REPLAY or SIMULATED. In the simulation,
+the screen even shows the real phase next to the detected phase, with a tick
+or a cross. That is a small test that runs all the time.
+
+ENGINEER: What if a value is not in the radio packet?
+
+STUDENT: For example the gyroscope, or the peak g. The screen shows a dash
+and "not in radio packet". On screen 2, the forces during the flight then
+come from the BNO055, which measures only up to about 4 g. The screen says:
+"real peaks: SD card".
+
+ENGINEER: What if the sensor is full, at 16 g?
+
+STUDENT: Then the screen shows "at least": "≥ 16 g". It never pretends to know
+more.
+
+ENGINEER: What if the GPS has no fix?
+
+STUDENT: Before the first fix, the position is grey with "no GPS fix
+(placeholder)", and the flight path does not move. If the fix is lost later,
+the last real position stays on the screen in orange, with "no GPS fix ·
+last 25 s ago". So you know how old it is.
+
+ENGINEER: What if packets get lost?
+
+STUDENT: The dashboard knows that a packet comes every second. If the next
+one comes after 3 seconds, two packets are missing. It counts them. In the
+vibration strip a lost packet is a dark hole. In the radio graph it is a red
+mark. And a line is never drawn across a gap, because that would invent
+values in between.
+
+ENGINEER: What if the Teensy restarts during a measurement?
+
+STUDENT: Then its clock starts again at zero. The dashboard sees that the time
+goes back, and starts a new run. A repeated header line in the file is
+skipped, not read as data. And half a line, while the logger is still
+writing, waits until the line is complete.
+
+ENGINEER: And the Cd? You said that was wrong before.
+
+STUDENT: Now the Cd is only calculated in the steady descent: when the speed
+is within 20 percent of the normal descent speed. Before that the screen says
+"descent not steady yet". And it shows the median, not the average. The
+highest point is also only marked after the climb is over, not during the
+climb.
+
+ENGINEER: What if the height is calculated with the wrong sea-level pressure?
+
+STUDENT: On the launch day we type in the sea-level pressure. The program
+saves it in a small file next to the measurement. When we replay the file
+later, the dashboard uses the same number automatically.
+
+ENGINEER: And the livestream? It shows a big height. What if the CanSat is
+carried around before the launch?
+
+STUDENT: The livestream starts with the first measurements as zero. If the
+CanSat stands still for about three minutes at another height, that becomes
+the new zero. At the launch, it takes the height of just before the climb. So
+the public sees zero on the launch pad.
+
+
+PART 8. HOW WE TEST THAT THE DASHBOARDS DO NOT INVENT ANYTHING
+
+ENGINEER: Now the key question. How do you prove that the dashboards tell the
+truth?
+
+STUDENT: With test files where we know the answer. Our test program makes a
+file like a real measurement, with events at known times. For example a desk
+test of two minutes: at 35 seconds a knock on the table of about 7 g, from 40
+to 55 seconds shaking, at 60 seconds a hand clap, and from 70 to 90 seconds
+walking up the stairs, about 6 metres. The screen must show exactly that, at
+exactly those times.
+
+ENGINEER: And for a flight?
+
+STUDENT: The practice flight. We calculated a full flight with physics: the
+highest point at 955 metres, a descent at 8.5 metres per second, and a
+parachute with a Cd of 0.50. The dashboard must show those numbers. And the
+flight time of 2 minutes and 7 seconds must be the same on screen 1, on
+screen 2 and in the flight report.
+
+ENGINEER: Do you test by hand, or automatically?
+
+STUDENT: Both. We have automatic tests: little programs that feed test files
+to each dashboard and check what the screen shows. 77 checks for screen 1,
+66 for screen 2 and 41 for the livestream. About 180 in total.
+
+ENGINEER: What do they check? Give me examples.
+
+STUDENT: That the knock shows "largest shock 7.7 g at 00:35". That a file
+without GPS fix shows "no GPS fix" and does not move the flight path. That a
+radio file with lost packets counts them right. That a file from an older
+version of the code, with fewer columns, still opens and shows a dash for the
+missing values. That a restart of the Teensy starts a new run.
+
+ENGINEER: How do you test the warnings after 3 and 10 seconds? You do not
+want to wait in every test.
+
+STUDENT: We give the dashboard a fake clock. The test moves the clock forward
+by 12 seconds, and checks that the screen shows "NO SIGNAL". It takes a
+fraction of a second.
+
+ENGINEER: And when you rewrote a dashboard, how did you check you did not
+break something?
+
+STUDENT: We played 13 different test files on the old and the new version of
+screen 1, and compared what they showed. Every difference had to be one that
+we wanted. That is called a regression test.
+
+ENGINEER: And the flight code? Can you test that without the CanSat?
+
+STUDENT: Yes. We compile it on a normal computer, with fake sensors that have
+a known truth. For example a vibration of 37 hertz and 0.5 g, a flight to 955
+metres, a GPS that loses its fix, a false launch, a broken sensor, no SD card.
+133 checks, all passed.
+
+ENGINEER: What is the limit of all those tests?
+
+STUDENT: The tests can only check what we thought of. And the fake sensors are
+as good as our knowledge of the real ones. So we also test on the real
+hardware, with known answers: a phone app that makes a tone of 100 hertz
+against the breadboard, the stairs for the height, a walk outside for the
+GPS, and a radio test at 100 metres. And the general rehearsal before the
+competition.
+
+ENGINEER: And after the flight?
+
+STUDENT: Then we have a last check. We compare the three radio files of the
+three laptops with the file on the SD card. They come from different paths:
+the radio and the card. If they agree, we can trust the data.
+
+
+PART 9. QUICK QUESTIONS FROM THE JURY
+
+ENGINEER: Some quick questions, like the jury will ask. Short answers. What
+happens if a sensor fails?
+
+STUDENT: The CanSat beeps three long beeps and continues with the other
+sensors.
+
+ENGINEER: What happens if no data come in?
+
+STUDENT: After 3 seconds an orange dot, after 10 seconds a red "NO SIGNAL".
+The SD card keeps everything.
+
+ENGINEER: How do you know the dashboard does not invent data?
+
+STUDENT: A missing value is a dash with a reason. And we test with files where
+we know the answer: about 180 automatic checks.
+
+ENGINEER: Why does the loop never wait?
+
+STUDENT: Because the vibration sensor measures about 417 times per second.
+Waiting means lost measurements, and wrong frequencies.
+
+ENGINEER: You used an AI. Why should we trust the code?
+
+STUDENT: We do not trust it because it looks good. We test it with known
+answers, we read it, and we can explain every safety net.
+
+ENGINEER: What was the most dangerous bug you found?
+
+STUDENT: The slow sensor bus. The vibrations looked normal, but every
+frequency was about twice too high. We only found it by checking the code and
+testing with a known frequency.
+
+ENGINEER: What is the first thing you check on the launch day?
+
+STUDENT: Three short beeps, the version line, and the control line: about 417
+vibration measurements per second, without "LET OP".
+
+ENGINEER: Thank you. You clearly know your code.
+
+
+THE NUMBERS TO REMEMBER
+
+- 2 parts of an Arduino program: setup runs once, loop runs again and again.
+- Every 5 milliseconds: fetch the vibration measurements. Every 50 ms: the
+  barometer. Every 100 ms: the BNO055. Every second: GPS, SD line, radio.
+- 34 values on the SD card, 19 values by radio, once per second.
+- Every 0.5 seconds: the SD file is saved.
+- 5 tries for each sensor at the start; 3 long beeps if one fails.
+- 2 seconds: the most the radio may stay "busy".
+- 50 metres higher than 5 seconds earlier, 3 seconds in a row: a launch.
+- 6 minutes after the launch and lying still: the end of the flight. At the
+  latest after 30 minutes.
+- 3 seconds: the oldest a GPS fix may be.
+- Every 10 seconds: a control line on the Serial Monitor.
+- 3 seconds orange, 10 seconds red "NO SIGNAL": the dashboards.
+- About 180 automatic checks for the three dashboards (77, 66 and 41).
+- 133 checks for the flight code on the computer.
+- 13 test files: the old and the new screen 1 compared.
+- Old errors we found: a synthetic vibration graph, a GPS jump of 138
+  kilometres, a Cd 10 percent too high, 37 hertz shown as 82 hertz (computer
+  simulation).
+
+
+WORDS WE USE
+
+- Arduino: a way to write programs for small computers like the Teensy, in a
+  kind of C++.
+- Bug: a mistake in a program.
+- Catch up: the dashboard reads the whole file again and is up to date in a
+  few seconds.
+- CRC: a check number in every radio packet; a wrong CRC means a damaged
+  packet.
+- Fallback: what the program does when the normal way does not work.
+- FIFO (first in, first out): a small memory in the sensor that keeps every
+  measurement until the Teensy fetches it.
+- Glitch: a single wrong value, for example by a disturbance on the wires.
+- I2C: a bus with two wires that connects the sensors to the Teensy.
+- Library: code from the makers of a sensor, that our code uses.
+- Logger: the program that writes every received packet in a file.
+- Loop: the part of the program that runs again and again.
+- Placeholder: a fixed value that means "nothing measured", for example the
+  fixed GPS position without a fix.
+- Regression test: you compare the old and the new version, to be sure you
+  did not break something.
+- Safety net: a part of the program that catches a problem, so the mission
+  goes on.
+- Serial Monitor: a window in the Arduino program that shows the messages of
+  the Teensy over USB.
+- Setup: the part of the program that runs once, at the start.
+- Simulation: a fake world on the computer, with a known answer.
+- Verification: proving that the software does what it should do.
