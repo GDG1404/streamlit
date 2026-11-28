@@ -46,7 +46,7 @@ je deel G. Klik op een afbeelding om ze groot te zien.
   over.
 
 > **Elke laptop bewaart alles.** Mist één ontvanger een pakket, dan hebben de andere het
-> misschien wel. Na de vlucht heb je drie radiobestanden en het bestand van de SD-kaart.
+> misschien wel. Na de vlucht heb je drie radiobestanden en de bestanden van de SD-kaart.
 
 > **Maar één laptop of één ontvanger die werkt?** Dan doe je het zoals bij de antennetest:
 > één laptop met één Pico, en keuze **4** bij `START_METING.bat`. Die keuze opent alle drie
@@ -275,7 +275,7 @@ antennetest.
    ```
    CanSat 2027 - Teensy 4.1
    ========================
-   Vluchtcode versie 2026-11-12
+   Vluchtcode versie 2026-11-28
    ...
    --- Status ---
    BMP390 : OK
@@ -286,6 +286,7 @@ antennetest.
    # I2C: 400 kHz
    # LSM6DSO: 1 meting duurt 222 us (goed)
    # LSM6DSO: FIFO aan (de sensor bewaart zelf elke meting)
+   # Snelle bestanden: vanaf de lancering, versnelling_000.csv en hoogte_000.csv
    ```
    Daarna komt er elke seconde een lange regel met getallen bij. `BMP390` is de
    druksensor. Zit er nog een BMP388 in? Die werkt met dezelfde code.
@@ -297,12 +298,15 @@ antennetest.
      De LSM6DSO moet ongeveer 417 keer per seconde meten. Een paar procent meer of
      minder is normaal: de sensor heeft zijn eigen klok, en de Teensy meet hoe snel die
      loopt. Staat er **LET OP** in zo'n regel? Lees H1.
+   - Na de lancering staat er achteraan de controleregel ook hoeveel metingen naar de
+     **snelle bestanden** gingen (G2), bijvoorbeeld
+     `; snelle bestanden: 4221 versnellingen en 200 hoogtes geschreven`.
 8. Sluit de Arduino IDE helemaal (alle vensters, het kruisje rechtsboven).
 
 > **Zet nooit de sensortest op de CanSat.** Die zendt niets via de radio, bewaart niets op
 > de SD-kaart en piept niet. Alleen de vluchtcode doet alles. Twijfel je? Kijk in de Serial
 > Monitor: de vluchtcode begint met `CanSat 2027 - Teensy 4.1`. Daaronder staat de versie:
-> `Vluchtcode versie 2026-11-12` of later. Staat die regel er niet? Dan staat er nog een
+> `Vluchtcode versie 2026-11-28` of later. Staat die regel er niet? Dan staat er nog een
 > oude vluchtcode op de Teensy.
 
 > **Een andere frequentie of een ander sync word van de organisatie?** Pas het aan op
@@ -796,12 +800,30 @@ Na de landing zendt de CanSat nog zijn GPS-positie, tot 6 minuten na de lancerin
 ### G2. De SD-kaart uitlezen
 
 Op de SD-kaart staat de volledige vlucht: 34 kolommen, ook wat niet in het radiopakket zit.
+Daarnaast staan er twee **snelle bestanden**, met hetzelfde nummer:
+
+| Bestand | Wat staat erin? |
+|---|---|
+| `cansat27_004.csv` | het hoofdbestand: 1 regel per seconde, 34 kolommen |
+| `versnelling_004.csv` | **elke** meting van de LSM6DSO, ongeveer 417 per seconde: de tijd (ms) en de versnelling in X, Y en Z (in g, met de zwaartekracht: in rust 1 g) |
+| `hoogte_004.csv` | 20 keer per seconde: de luchtdruk, de temperatuur, de hoogte, de oriëntatie en de versnelling van de BNO055 |
+
+De snelle bestanden beginnen 25 seconden vóór de lancering werd herkend: de Teensy houdt
+de laatste seconden altijd in zijn geheugen. Zo staat ook de start van de motor erin. Ze
+stoppen aan het einde van de vlucht. Zonder lancering zijn er geen snelle bestanden.
 
 1. De CanSat staat uit (F3).
 2. Haal de SD-kaart uit de Teensy en steek ze in laptop 1 (met een adapter).
-3. Open de kaart in de Verkenner. Het nieuwste bestand heeft het hoogste nummer,
+3. Open de kaart in de Verkenner. De nieuwste vlucht heeft het hoogste nummer,
    bijvoorbeeld `cansat27_004.csv`.
-4. Kopieer het naar `C:\CanSat\metingen\`, en noem het `vlucht.csv`.
+4. Kopieer de drie bestanden met dat nummer naar `C:\CanSat\metingen\`, en geef ze een
+   nieuwe naam:
+   - `cansat27_004.csv` wordt `vlucht.csv`
+   - `versnelling_004.csv` wordt `versnelling_vlucht.csv`
+   - `hoogte_004.csv` wordt `hoogte_vlucht.csv`
+
+   Het vluchtrapport (G7) vindt de snelle bestanden dan vanzelf. Ze zijn samen ongeveer
+   6 MB: dat is normaal.
 5. **Controleren.** Open een opdrachtprompt in `C:\CanSat`: klik in de Verkenner bovenaan
    in de adresbalk, typ `cmd` en druk op Enter. Typ dan:
    ```
@@ -872,12 +894,16 @@ py tools\krachten_analyse.py metingen\vlucht.csv
   (spatiebalk): op de grond, tijdens de motor, onder de parachute en bij de landing.
 - Vergelijk met jullie metingen in de klas: de gsm in trilstand, het kloppen op de tafel.
 - Het vluchtrapport (G7) doet die vergelijking ook: voor elke fase, met de fiches.
+- Met de snelle bestanden (G2) maakt het vluchtrapport ook een **spectrogram**: welke
+  trilling, op welk moment, met elke meting. Het kijkt ook na of de FFT van de Teensy
+  dezelfde frequentie vond als de computer.
 
 ### G6. Alles bewaren
 
 Kopieer alles naar een USB-stick, en geef een kopie aan de leerkracht:
 
-- [ ] `vlucht.csv` van de SD-kaart (en het originele bestand)
+- [ ] `vlucht.csv`, `versnelling_vlucht.csv` en `hoogte_vlucht.csv` (en de originele
+      bestanden van de SD-kaart)
 - [ ] de map `metingen` van laptop 1, laptop 2 en laptop 3
 - [ ] de figuren van G4 en de schermafbeeldingen van G3
 - [ ] de foto's en de filmpjes
@@ -890,7 +916,8 @@ Het programma `flight_report.py` maakt van het bestand van de SD-kaart een volle
 in het Engels. Alles staat erin, rond jullie onderzoeksvraag. Daarmee bereiden jullie de
 presentatie voor.
 
-1. Kopieer eerst het bestand van de SD-kaart naar `metingen\vlucht.csv` (G2).
+1. Kopieer eerst de bestanden van de SD-kaart naar `metingen\` (G2): `vlucht.csv`,
+   `versnelling_vlucht.csv` en `hoogte_vlucht.csv`.
 2. Sleep `vlucht.csv` met de muis op **`FLIGHT_REPORT.bat`**. Na een paar seconden gaat het
    rapport open in de browser.
 3. Wil je ook de radio van de drie grondstations erbij? Typ dan in een opdrachtprompt in
@@ -917,6 +944,20 @@ Bij de trillingen staat ook hoe de FFT werkt. En het rapport kijkt of je elke fa
 vlucht herkent aan de trillingen alleen, zonder hoogte en zonder GPS. Het vergelijkt dat met
 wat de zes FFT-fiches voorspelden.
 
+**Met de snelle bestanden** (G2) komen er twee hoofdstukken bij:
+
+- **Every sample: the shocks and the forces.** De motor, de parachute en de landing, meting
+  per meting: hoe groot de schok was, hoe lang hij duurde, en hoeveel de snelheid veranderde.
+  Die snelheid berekent het rapport op twee manieren: met de versnellingsmeter en met de
+  barometer. Komen ze overeen? Dan kan je beide vertrouwen. Het rapport haalt ook de trilling
+  uit de duw van de motor, en schat hoe groot een schok boven 16 g echt was. En het toont de
+  hoogte 20 keer per seconde.
+- **Every sample: the vibration spectrogram.** De trillingen in tijd en frequentie, met een
+  controle van de FFT van de Teensy.
+
+Staan de snelle bestanden er niet? Dan maakt het programma het rapport van vroeger, alleen
+met `vlucht.csv`. Het zegt dat ook in het zwarte venster.
+
 > **De naam van het team** zet je bovenaan in `tools\flight_report.py`, bij
 > `TEAM_NAME = ""`. Of typ `--team "Team ..."` achter het commando.
 
@@ -925,6 +966,8 @@ wat de zes FFT-fiches voorspelden.
 > py tools\gen_test_csv.py metingen\oefenvlucht.csv --vlucht
 > py tools\flight_report.py metingen\oefenvlucht.csv
 > ```
+> De oefenvlucht maakt ook de twee snelle bestanden: `versnelling_oefenvlucht.csv` en
+> `hoogte_oefenvlucht.csv`.
 
 Het programma vult de metingen in. De uitleg en het besluit maken jullie zelf.
 
@@ -951,6 +994,9 @@ A4). Die toont wat er mis is.
 | `# I2C: 100 kHz (LET OP: …)` | De sensoren antwoorden niet op de hoge snelheid. Meestal zijn de draden SDA en SCL te lang of zitten ze los. | De CanSat werkt en meet juist. Kijk toch de draden op pin 18 en 19 na, en maak ze zo kort mogelijk. |
 | `# LSM6DSO: zonder FIFO` | Het geheugen van de LSM6DSO werkt niet zoals verwacht. De Teensy leest de sensor dan zelf, 416 keer per seconde. | De CanSat werkt. De trillingen zijn iets minder nauwkeurig. Toon het aan de leerkracht. |
 | `LET OP: meer dan 5 % ingevuld` in een controleregel | De Teensy komt tijd tekort: te veel metingen van de LSM6DSO werden gemist en ingevuld. | Staat er ook `# I2C: 100 kHz`? Los dat eerst op. Probeer een andere SD-kaart. |
+| `LET OP: schrijffout, de snelle bestanden zijn gestopt` | De SD-kaart kon niet alles schrijven. | Het hoofdbestand loopt gewoon door. Probeer na de vlucht een andere SD-kaart. |
+| `LET OP: … snelle metingen niet bewaard` | De SD-kaart was lang te traag. | Het hoofdbestand is volledig. Gebruik een snellere SD-kaart (klasse 10 of A1). |
+| Geen `versnelling_…` en `hoogte_…` op de SD-kaart | Er werd geen lancering herkend, of er staat een vluchtcode ouder dan 2026-11-28 op de Teensy. | Het hoofdbestand is er wel. Op de tafel is dat normaal: de snelle bestanden komen pas bij een lancering. |
 | `>>> LANCERING GEDETECTEERD <<<` terwijl de CanSat op de tafel ligt | De BMP390 mat 3 seconden lang een grote sprong in de luchtdruk. | Zet de CanSat uit en weer aan. Gebeurt het opnieuw? Kijk de draden van de BMP390 na. Bij een echte lancering begint de CanSat toch een nieuwe meting. |
 
 ### H2. Op de Pico
@@ -1166,5 +1212,6 @@ py tools\flight_report.py metingen\vlucht.csv        het vluchtrapport in het En
 | **RFM95W** | de radiomodule voor 868 MHz (de chip erin is een SX1276) |
 | **RSSI** | hoe sterk het signaal binnenkomt, in dBm |
 | **SNR** | hoeveel het signaal boven de ruis uitkomt, in dB |
+| **spectrogram** | een rij korte FFT's na elkaar: welke trillingen er zijn, op welk moment |
 | **sync word** | een soort kanaalcode: de ontvanger luistert alleen naar pakketten met dezelfde code |
 | **Thonny** | het programma om Python en MicroPython te schrijven en op de Pico te zetten |
