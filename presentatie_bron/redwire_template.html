@@ -1,0 +1,609 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CanSat Pitch Redwire</title>
+<style>
+:root {
+  --paper: #fbfaf7; --panel: #f3f2ee; --ink: #1d1d1b; --ink2: #55544f; --muted: #8a8880;
+  --line: #dcdad3; --blue: #2a78d6; --blue-soft: #e8f0fb; --orange: #e0662f;
+  --orange-soft: #fcebe2; --green: #2e7d4f; --green-soft: #e3f2e8; --stage: #2b2b29;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--stage); }
+body { font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", Arial, sans-serif;
+       color: var(--ink); overflow: hidden; }
+#stage { position: absolute; left: 50%; top: 50%; width: 1600px; height: 900px;
+         transform-origin: center center; }
+.slide { position: absolute; inset: 0; background: var(--paper); padding: 70px 90px 60px;
+         display: none; flex-direction: column; }
+.slide.on { display: flex; }
+.tag { font-size: 20px; letter-spacing: .08em; text-transform: uppercase; color: var(--blue);
+       font-weight: 700; margin-bottom: 14px; }
+.tag.backup { color: var(--orange); }
+h1 { font-size: 84px; line-height: 1.05; margin: 0 0 28px; letter-spacing: -.01em; }
+h2 { font-size: 56px; line-height: 1.1; margin: 0 0 30px; letter-spacing: -.01em; }
+h3 { font-size: 30px; margin: 0 0 12px; }
+p, li { font-size: 30px; line-height: 1.4; }
+p { margin: 0 0 18px; }
+ul, ol { margin: 0 0 18px; padding-left: 36px; }
+li { margin-bottom: 10px; }
+.lead { font-size: 36px; color: var(--ink2); }
+.small, .small li { font-size: 24px; color: var(--ink2); }
+.src { position: absolute; left: 90px; bottom: 26px; font-size: 19px; color: var(--muted); }
+.src b { color: var(--orange); }
+.num { position: absolute; right: 40px; bottom: 26px; font-size: 19px; color: var(--muted); }
+.row { display: flex; gap: 36px; flex: 1; min-height: 0; }
+.col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.fig { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.fig img { max-width: 100%; max-height: 100%; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.big-q { font-size: 64px; line-height: 1.2; font-weight: 700; margin: 30px 0; }
+.big-q em { color: var(--blue); font-style: normal; }
+.stats { display: flex; gap: 30px; margin: 20px 0 34px; }
+.stat { flex: 1; background: var(--panel); border-radius: 16px; padding: 26px 30px; }
+.stat .v { font-size: 64px; font-weight: 800; color: var(--blue); line-height: 1; }
+.stat .v.o { color: var(--orange); }
+.stat .l { font-size: 24px; color: var(--ink2); margin-top: 10px; }
+.cards { display: grid; gap: 24px; }
+.cards.two { grid-template-columns: 1fr 1fr; }
+.cards.three { grid-template-columns: 1fr 1fr 1fr; }
+.card { background: var(--panel); border-radius: 16px; padding: 26px 30px; }
+.card p, .card li { font-size: 26px; }
+.card h3 { font-size: 30px; }
+.card .n { display: inline-block; width: 46px; height: 46px; border-radius: 50%; background: var(--blue);
+           color: #fff; font-weight: 800; font-size: 26px; text-align: center; line-height: 46px; margin-bottom: 12px; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 12px 16px; border-bottom: 1px solid var(--line); font-size: 25px; vertical-align: top; }
+th { font-size: 19px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 700; }
+td.v { text-align: right; font-weight: 700; white-space: nowrap; }
+th.v { text-align: right; }
+.ok { color: var(--green); font-weight: 700; }
+.warn { color: var(--orange); font-weight: 700; }
+.pipe { display: flex; align-items: stretch; gap: 0; margin: 10px 0 26px; }
+.box { flex: 1; background: #fff; border: 2px solid var(--line); border-radius: 14px; padding: 18px 20px; }
+.box.b { border-color: var(--blue); background: var(--blue-soft); }
+.box h3 { font-size: 26px; margin-bottom: 8px; }
+.box p { font-size: 21px; color: var(--ink2); margin: 0; line-height: 1.35; }
+.arrow { width: 46px; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 34px; }
+.formula { font-family: Consolas, "Courier New", monospace; background: var(--panel); padding: 4px 12px;
+           border-radius: 8px; font-size: .92em; white-space: nowrap; }
+.quote { font-size: 40px; font-weight: 700; color: var(--blue); margin-top: auto; }
+.pill { display: inline-block; padding: 4px 14px; border-radius: 999px; font-size: 20px; font-weight: 700; }
+.pill.ok { background: var(--green-soft); }
+.pill.warn { background: var(--orange-soft); }
+.fill { background: #fff3b0; padding: 0 8px; border-radius: 6px; }
+.title { justify-content: center; }
+.title .eyebrow { font-size: 26px; color: var(--blue); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 26px; }
+.divider { justify-content: center; background: var(--blue-soft); }
+.notes { display: none; }
+#notes { position: fixed; left: 0; right: 0; bottom: 0; max-height: 40vh; overflow: auto; background: rgba(20,20,19,.94);
+         color: #f3f2ee; font-size: 18px; line-height: 1.5; padding: 16px 26px 20px; display: none; z-index: 5; }
+#notes.on { display: block; }
+#notes .meta { color: #f6b08f; font-weight: 700; margin-bottom: 6px; }
+#notes ul { margin: 0; padding-left: 22px; }
+#notes li { font-size: 18px; margin: 0 0 4px; }
+#help { position: fixed; right: 14px; top: 10px; color: #bdbbb3; font-size: 13px; z-index: 6; transition: opacity 1s; }
+#bar { position: fixed; left: 0; top: 0; height: 4px; background: var(--blue); z-index: 6; transition: width .2s; }
+@media print {
+  @page { size: 1600px 900px; margin: 0; }
+  html, body { background: #fff; overflow: visible; height: auto; }
+  #stage { position: static; transform: none !important; width: 1600px; height: auto; }
+  .slide { position: relative; display: flex !important; width: 1600px; height: 900px; page-break-after: always; break-after: page; }
+  #notes, #help, #bar { display: none !important; }
+}
+</style>
+</head>
+<body>
+<div id="bar"></div>
+<div id="help">← → next · N notes · T timer · F full screen · Ctrl+P PDF</div>
+<div id="stage">
+
+<!-- ═════════════ 1. OPENING (1 min) ═════════════ -->
+<section class="slide title" data-part="1 · Opening" data-min="1">
+  <div class="eyebrow">CanSat 2027 · Pitch for Redwire</div>
+  <h1>Forces and vibrations<br>in a soda-can satellite</h1>
+  <p class="lead">A satellite the size of a soda can, launched to about 1 km.</p>
+  <p class="lead" style="margin-top:40px"><span class="fill">Team name</span> · <span class="fill">School</span></p>
+  <div class="notes"><ul>
+    <li>Speaker 1. Say your names and your school (fill in the yellow fields in this file).</li>
+    <li>"We have 15 minutes, then we would love your questions and your criticism."</li>
+    <li>Say it now: our CanSat has not flown yet. Every flight number today comes from a practice flight computed on a computer, or from a computer test. Each slide says which.</li>
+  </ul></div>
+</section>
+
+<section class="slide" data-part="1 · Opening" data-min="1">
+  <div class="tag">What is a CanSat?</div>
+  <h2>A complete satellite in 66 × 115 mm</h2>
+  <div class="stats">
+    <div class="stat"><div class="v">66 × 115</div><div class="l">mm, the size of a soda can</div></div>
+    <div class="stat"><div class="v">≈ 330 g</div><div class="l">with the parachute</div></div>
+    <div class="stat"><div class="v">≈ 1 km</div><div class="l">launched by a rocket</div></div>
+  </div>
+  <div class="cards two">
+    <div class="card"><h3>Primary mission (ESA)</h3><p>Measure the air temperature and the air pressure, and send them to the ground station at least once per second.</p></div>
+    <div class="card"><h3>Secondary mission (ours)</h3><p>Measure the forces and the vibrations during the whole flight, and find which zones of the can carry the most load.</p></div>
+  </div>
+  <div class="notes"><ul>
+    <li>Keep it short: Redwire knows satellites. One sentence per box.</li>
+    <li>Inside: Teensy 4.1 flight computer, LSM6DSO accelerometer, BMP390 barometer, BNO055 orientation sensor, GPS, LoRa radio at 868 MHz, SD card, buzzer.</li>
+  </ul></div>
+</section>
+
+<!-- ═════════════ 2. THE SECOND MISSION (3 min) ═════════════ -->
+<section class="slide" data-part="2 · The second mission" data-min="3">
+  <div class="tag">Our research question</div>
+  <div class="big-q">What <em>forces</em> and <em>vibrations</em> does a CanSat feel during its flight, and which <em>zones</em> of the can carry the most load?</div>
+  <p class="lead">Why: every satellite is tested on a shaker table before its launch. We measure what a real launch does to our own can.</p>
+  <div class="notes"><ul>
+    <li>Speaker 2. Read the question slowly. This question comes back on the last slide.</li>
+    <li>Why it matters: a satellite must survive its launch. If we know where the load is, we know where the can must be strong, and where it could be lighter.</li>
+  </ul></div>
+</section>
+
+<section class="slide" data-part="2 · The second mission" data-min="3">
+  <div class="tag">Four sub-questions</div>
+  <h2>What we want to know</h2>
+  <div class="cards two">
+    <div class="card"><div class="n">1</div><p>What is the largest force at the launch, at the parachute opening and at the landing?</p></div>
+    <div class="card"><div class="n">2</div><p>Which vibration frequencies are there in each phase of the flight?</p></div>
+    <div class="card"><div class="n">3</div><p>Can we recognise each phase from the vibrations alone, without the altitude or the GPS?</p></div>
+    <div class="card"><div class="n">4</div><p>How good is our parachute? We calculate its drag coefficient (Cd).</p></div>
+  </div>
+  <div class="notes"><ul>
+    <li>Questions 1 and 4 are about forces, 2 and 3 about vibrations.</li>
+    <li>Question 3 is the hardest: the flight computer only knows the vibration, and we check if that is enough to tell the phases apart.</li>
+  </ul></div>
+</section>
+
+<section class="slide" data-part="2 · The second mission" data-min="3">
+  <div class="tag">Two missions, one result</div>
+  <h2>The primary mission feeds the secondary mission</h2>
+  <div class="pipe">
+    <div class="box b"><h3>Pressure p, temperature T</h3><p>BMP390 · the primary mission</p></div>
+    <div class="arrow">→</div>
+    <div class="box"><h3>Air density</h3><p><span class="formula">ρ = p / (287 · T)</span></p></div>
+    <div class="arrow">→</div>
+    <div class="box"><h3>Descent rate v</h3><p>from the altitude, in the steady descent</p></div>
+    <div class="arrow">→</div>
+    <div class="box b"><h3>Drag coefficient</h3><p><span class="formula">Cd = 2·m·g / (ρ·v²·A)</span></p></div>
+  </div>
+  <p>Under the parachute the drag equals the weight. The Cd must be the same at every height: that is a check on our own measurement.</p>
+  <div class="notes"><ul>
+    <li>Higher up the air is thinner, so the CanSat falls a bit faster. The Cd must not change with height: if it does, something is wrong.</li>
+    <li>We only use the steady descent: there the formula is valid (weight = drag).</li>
+  </ul></div>
+</section>
+
+<section class="slide" data-part="2 · The second mission" data-min="3">
+  <div class="tag">Our prediction, from six lab tests in class</div>
+  <h2>Every phase should shake in its own way</h2>
+  <table>
+    <tr><th>Phase</th><th>Prediction</th><th>Lab test</th></tr>
+    <tr><td>On the pad</td><td>quiet: all bands low, about 0.001 g</td><td>—</td></tr>
+    <tr><td>Ascent</td><td>fast: a strong peak in a high band</td><td>the motor</td></tr>
+    <tr><td>Parachute opens</td><td>all bands at once, a shock</td><td>a knock on the table</td></tr>
+    <tr><td>Descent</td><td>slow: only 0–10 Hz, about 1.5–3 Hz</td><td>the swing</td></tr>
+    <tr><td>Landing</td><td>all bands at once, a shock</td><td>a knock on the table</td></tr>
+  </table>
+  <div class="src"><b>Source:</b> our FFT lab tests in class</div>
+  <div class="notes"><ul>
+    <li>We wrote this prediction down before the flight. After the flight, the flight report checks every phase against it.</li>
+    <li>A shock contains many frequencies at once: that is why all bands light up.</li>
+  </ul></div>
+</section>
+
+<!-- ═════════════ 3. HOW WE MEASURE (3 min) ═════════════ -->
+<section class="slide" data-part="3 · How we measure" data-min="3">
+  <div class="tag">From sensor to result</div>
+  <h2>From g to newton</h2>
+  <div class="pipe">
+    <div class="box b"><h3>LSM6DSO</h3><p>±16 g, about 417 samples per second. The sensor stores every sample itself (FIFO).</p></div>
+    <div class="arrow">→</div>
+    <div class="box"><h3>Teensy 4.1</h3><p>FFT of 512 samples (1.2 s), five frequency bands, the largest g of every second</p></div>
+    <div class="arrow">→</div>
+    <div class="box"><h3>SD card + radio</h3><p>SD: everything. LoRa 868 MHz: 19 values every second, to 3 ground stations</p></div>
+    <div class="arrow">→</div>
+    <div class="box b"><h3>Model</h3><p><span class="formula">F = m · n · g</span> for every slice of the can</p></div>
+  </div>
+  <div class="cards three">
+    <div class="card"><h3>Load factor n</h3><p>1 g standing still. At 10 g every part pushes with 10 × its own weight.</p></div>
+    <div class="card"><h3>Vibrations</h3><p>FFT of X, Y and Z: the strongest frequency and five bands, 0 to 208 Hz.</p></div>
+    <div class="card"><h3>Also on board</h3><p>BMP390 altitude 20 times per second, BNO055 orientation, GPS.</p></div>
+  </div>
+  <div class="notes"><ul>
+    <li>Speaker 3. The accelerometer measures what the CanSat feels: 1 g on the table, 0 g in free fall.</li>
+    <li>A slice of the can carries all the mass on the far side of it. That is why the force is largest where it comes in: the bottom at the launch and the landing, the top (parachute attachment) when the parachute opens.</li>
+    <li>Background in the backup slides: "From g to newton" and "The FFT and its limits".</li>
+  </ul></div>
+</section>
+
+<section class="slide" data-part="3 · How we measure" data-min="3">
+  <div class="tag">New in our flight code</div>
+  <h2>Every sample on the SD card</h2>
+  <div class="row">
+    <div class="col" style="flex:0 0 520px">
+      <ul class="small">
+        <li><b>versnelling_NNN.csv</b>: every sample of the accelerometer, about 417 per second, each with its own measuring time.</li>
+        <li><b>hoogte_NNN.csv</b>: the altitude 20 times per second.</li>
+        <li>They start 25 s <b>before</b> the launch is detected: the Teensy always keeps the last seconds in its memory.</li>
+        <li>The radio and the main file did not change.</li>
+      </ul>
+      <p class="small">Before: only the largest g of every second. Now we see the shape and the duration of every shock.</p>
+    </div>
+    <div class="col fig"><img src="{{fast}}" alt="Every sample of the accelerometer in the practice flight"></div>
+  </div>
+  <div class="src"><b>Figure:</b> practice flight, computed on a computer · <b>Code:</b> tested in a computer simulation of the flight code</div>
+  <div class="notes"><ul>
+    <li>Our first version kept one line per second. A shock of 30 ms was one number: we knew how big, not how long.</li>
+    <li>The memory buffer holds about 39 s of samples (16 384 samples in the second RAM of the Teensy).</li>
+    <li>If the SD card fails, only these fast files stop; the main file goes on.</li>
+  </ul></div>
+</section>
+
+<!-- ═════════════ RESULTS (part of 3) ═════════════ -->
+<section class="slide" data-part="3 · How we measure" data-min="3">
+  <div class="tag">Results of the practice flight</div>
+  <h2>The loads at the three big moments</h2>
+  <div class="stats">
+    <div class="stat"><div class="v">11.2 g</div><div class="l">launch · 36 N on the bottom (pressed)</div></div>
+    <div class="stat"><div class="v">4.1 g</div><div class="l">parachute opens · 13 N on the top (pulled)</div></div>
+    <div class="stat"><div class="v o">≥ 16 g</div><div class="l">landing · ≥ 52 N on the bottom · sensor limit</div></div>
+  </div>
+  <div class="stats">
+    <div class="stat"><div class="v">0.50</div><div class="l">drag coefficient Cd (known answer: 0.50)</div></div>
+    <div class="stat"><div class="v">8.5 m/s</div><div class="l">steady descent (ESA asks 8–11 m/s)</div></div>
+    <div class="stat"><div class="v">955 m</div><div class="l">highest point</div></div>
+  </div>
+  <div class="src"><b>Source:</b> practice flight, computed on a computer. Not a real flight.</div>
+  <div class="notes"><ul>
+    <li>Always say "practice flight". It is computed with physics: 10 g motor for 1.5 s, our mass and our parachute.</li>
+    <li>The landing went beyond the sensor limit. We report "at least 16 g", never a made-up number. The next slide shows how we can estimate it anyway.</li>
+  </ul></div>
+</section>
+
+<section class="slide" data-part="3 · How we measure" data-min="3">
+  <div class="tag">Every sample shows more</div>
+  <h2>Two sensors, one answer</h2>
+  <table>
+    <tr><th>Practice flight</th><th class="v">Accelerometer</th><th class="v">Barometer</th><th class="v">Known answer</th></tr>
+    <tr><td>Speed after the motor</td><td class="v">130 m/s</td><td class="v">128 m/s</td><td class="v">132 m/s</td></tr>
+    <tr><td>Motor push, without its vibration</td><td class="v">10.0 g ± 1.3 g</td><td class="v">9.9 g</td><td class="v">10 g</td></tr>
+    <tr><td>Parachute: speed change</td><td class="v">9.7 m/s</td><td class="v">8.8 m/s</td><td class="v">—</td></tr>
+    <tr><td>Landing: real peak</td><td class="v warn">≥ 16 g</td><td class="v">≈ 45 g</td><td class="v">44 g</td></tr>
+  </table>
+  <p class="small" style="margin-top:22px">Speed change = the area under the acceleration curve above 1 g. The barometer gives it from the height. When the sensor is full (16 g), the barometer tells how strong the shock really was.</p>
+  <p class="small">Near the apogee every sample also separates two shocks: a short one of 4.3 g for 10 ms (ejection) and the parachute, 4.2 g for 0.24 s.</p>
+  <div class="src"><b>Source:</b> practice flight, computed on a computer · flight report, sections "Every sample"</div>
+  <div class="notes"><ul>
+    <li>This is the strongest slide for engineers: two independent sensors agree. If they agree, we can trust both.</li>
+    <li>Estimate beyond 16 g: n ≈ Δv / (g · duration) + 1. Landing at 8.3 m/s in 19 ms gives about 45 g.</li>
+    <li>Without the vibration = average over 0.1 s. The largest value of each second (11.2 g) is push + vibration.</li>
+  </ul></div>
+</section>
+
+<section class="slide" data-part="3 · How we measure" data-min="3">
+  <div class="tag">Sub-questions 2 and 3: vibrations</div>
+  <h2>The spectrogram: which frequency, at which moment</h2>
+  <div class="row">
+    <div class="col fig"><img src="{{spectro}}" alt="Spectrogram of the practice flight"></div>
+    <div class="col" style="flex:0 0 400px">
+      <table>
+        <tr><th>Phase</th><th class="v">Hz</th></tr>
+        <tr><td>Motor</td><td class="v">85</td></tr>
+        <tr><td>After the motor</td><td class="v">140</td></tr>
+        <tr><td>Under the parachute</td><td class="v">2.5</td></tr>
+      </table>
+      <p class="small" style="margin-top:20px">Our own FFT of every sample and the FFT of the flight computer found the same frequency in <b>3 of the 3</b> phases.</p>
+    </div>
+  </div>
+  <div class="src"><b>Source:</b> practice flight, computed on a computer</div>
+  <div class="notes"><ul>
+    <li>A spectrogram is a row of short FFTs. Left to right: time. Bottom to top: frequency. Dark: strong.</li>
+    <li>A short FFT is sharp in time, a long FFT is sharp in frequency. You cannot have both.</li>
+    <li>This checks the flight computer: two different calculations on the same sensor must agree.</li>
+  </ul></div>
+</section>
+
+<section class="slide" data-part="3 · How we measure" data-min="3">
+  <div class="tag">The answer to our research question</div>
+  <h2>Which zones carry the most load?</h2>
+  <div class="row">
+    <div class="col fig"><img src="{{zones}}" alt="The load per zone of the can"></div>
+    <div class="col" style="flex:0 0 430px">
+      <p><b>The bottom</b> carries the most: at the launch and the landing the force comes in there.</p>
+      <p><b>The parachute attachment</b> at the top carries the load when the parachute opens.</p>
+      <p class="small">The middle of the can carries the least: there we could save mass.</p>
+    </div>
+  </div>
+  <div class="src"><b>Source:</b> practice flight, computed on a computer · model F = m · n · g, mass spread evenly</div>
+  <div class="notes"><ul>
+    <li>Green = little load, red = much load, compared to the ESA design load of 20 g.</li>
+    <li>This is a model: the mass is spread evenly over the height. In reality the battery sits in one place.</li>
+  </ul></div>
+</section>
+
+<!-- ═════════════ 4. LIMITATIONS (2 min) ═════════════ -->
+<section class="slide" data-part="4 · Limitations" data-min="2">
+  <div class="tag">Honest about our data</div>
+  <h2>What our data cannot tell us</h2>
+  <table>
+    <tr><th>Limitation</th><th>The number</th><th>What we do</th></tr>
+    <tr><td>The force is calculated, not measured</td><td>F = m · n · g, mass spread evenly</td><td>put heavy parts at their real height</td></tr>
+    <tr><td>The accelerometer is full at 16 g</td><td>landing ≥ 16 g</td><td>"at least 16 g"; estimate from the barometer</td></tr>
+    <tr><td>The FFT has limits</td><td>0.8–208 Hz, steps of 0.81 Hz; 230 Hz showed as 186 Hz</td><td>state the limits</td></tr>
+    <tr><td>The FFT adds X, Y and Z</td><td>strength, not direction</td><td>the fast file keeps X, Y and Z</td></tr>
+    <tr><td>The radio sends less than the SD card</td><td>19 of 34 values; live forces up to about 4 g</td><td>analysis with the SD card</td></tr>
+    <tr><td>The temperature sensor sits inside</td><td>reacts slowly to the outside air</td><td>report it honestly</td></tr>
+    <tr><td>Not tested on the real CanSat yet</td><td>computer tests only</td><td>tests in December</td></tr>
+  </table>
+  <div class="notes"><ul>
+    <li>Speaker 4. Engineers trust a team that says itself where the errors are. Pick at least four, each with its number.</li>
+    <li>230 Hz → 186 Hz is aliasing: 416 − 230 = 186. Like a wheel in a film that seems to turn backwards.</li>
+    <li>Live forces come from the BNO055: in its fusion mode it only measures up to about 4 g. The real peaks are on the SD card.</li>
+  </ul></div>
+</section>
+
+<!-- ═════════════ 5. CHALLENGES (2 min) ═════════════ -->
+<section class="slide" data-part="5 · Challenges" data-min="2">
+  <div class="tag">Problems we found and solved</div>
+  <h2>We found our biggest bug by testing with a known answer</h2>
+  <div class="cards three">
+    <div class="card"><h3>Wrong frequencies</h3><p>The sensor bus ran at 100 instead of 400 kHz, and sending a packet paused the measurement.</p><p><b>37 Hz showed as 82 Hz.</b> Now the sensor stores every sample: <span class="ok">37.0 Hz</span>.</p></div>
+    <div class="card"><h3>The altitude was late</h3><p>The barometer always gave its previous, one-second-old value, with a slow filter.</p><p><b>887 m instead of 955 m.</b> Now 20 times per second: <span class="ok">954 m</span>, on time.</p></div>
+    <div class="card"><h3>The screen showed things nobody measured</h3><p>A partly invented vibration chart, a GPS jump of 138 km, a Cd 10 % too high.</p><p>Now the screen shows <span class="ok">only measurements</span>, and a dash with the reason when a value is missing.</p></div>
+  </div>
+  <div class="src"><b>Source:</b> computer simulation of the flight code with known answers</div>
+  <div class="notes"><ul>
+    <li>Tell one story completely: what we saw, how we found the cause, what we changed, how we know it is right now.</li>
+    <li>The first bug looked completely normal on the screen. Only a test with a known frequency showed it.</li>
+    <li>Also solved: one wrong pressure value could start a false launch. Now the condition must hold for 3 seconds in a row.</li>
+  </ul></div>
+</section>
+
+<!-- ═════════════ 6. TESTING AND PLANNING (2 min) ═════════════ -->
+<section class="slide" data-part="6 · Testing and planning" data-min="2">
+  <div class="tag">How we test</div>
+  <h2>Every method is tested where we know the answer</h2>
+  <div class="stats">
+    <div class="stat"><div class="v">227</div><div class="l">checks on the flight code, in a computer simulation of the Teensy and its sensors</div></div>
+    <div class="stat"><div class="v">50</div><div class="l">checks on the flight report with the fast files</div></div>
+    <div class="stat"><div class="v">≈ 180</div><div class="l">checks on the three dashboards</div></div>
+  </div>
+  <ul class="small">
+    <li>Practice flight with a known Cd of 0.50: the analysis finds 0.50.</li>
+    <li>Simulation scenarios: a flight, a false launch, a lost GPS, a slow or broken SD card, a sensor that is missing.</li>
+    <li>We started from last year's code and got help from an AI assistant. That is exactly why we test everything with a known answer.</li>
+  </ul>
+  <div class="notes"><ul>
+    <li>Speaker 5 (or 4). A computer test is not a real test: the simulated sensors behave as the datasheets say, not as measured.</li>
+    <li>"We do not trust a number because it looks good."</li>
+  </ul></div>
+</section>
+
+<section class="slide" data-part="6 · Testing and planning" data-min="2">
+  <div class="tag">What comes next</div>
+  <h2>From the computer to the real CanSat</h2>
+  <div class="cards two">
+    <div class="card"><h3>December · build</h3><p>Mount the CanSat. The flight code already compiles for the Teensy 4.1.</p></div>
+    <div class="card"><h3>Test on the real hardware</h3><p>A known tone (100 Hz) on the accelerometer, a known height for the barometer.</p></div>
+    <div class="card"><h3>Drop test and duration test</h3><p>The parachute, the landing, the battery for the whole flight.</p></div>
+    <div class="card"><h3>Launch</h3><p>Then the practice flight is replaced by real data, with the same analysis.</p></div>
+  </div>
+  <div class="notes"><ul>
+    <li>Our biggest lesson: test on the real hardware earlier.</li>
+  </ul></div>
+</section>
+
+<!-- ═════════════ 7. QUESTIONS TO REDWIRE (2 min) ═════════════ -->
+<section class="slide" data-part="7 · Questions to Redwire" data-min="2">
+  <div class="tag">We came to learn</div>
+  <h2>Where would you challenge us?</h2>
+  <div class="cards">
+    <div class="card"><div class="n">1</div><p>Is our research question useful for a real satellite engineer? What would you measure differently?</p></div>
+    <div class="card"><div class="n">2</div><p>How do you test a satellite on a shaker, and how could we compare our flight data with such a test?</p></div>
+    <div class="card"><div class="n">3</div><p>How do you check that flight software does what it should, before it flies?</p></div>
+  </div>
+  <div class="notes"><ul>
+    <li>Choose three. One student writes down every remark of Redwire, word for word.</li>
+    <li>Other options: "Our sensor stops at 16 g. Is that enough?" · "What safety nets would you add?" · "What was the least clear part of our pitch?"</li>
+  </ul></div>
+</section>
+
+<section class="slide title" data-part="7 · Questions to Redwire" data-min="2">
+  <div class="eyebrow">Thank you</div>
+  <div class="big-q">What <em>forces</em> and <em>vibrations</em> does a CanSat feel during its flight, and which <em>zones</em> of the can carry the most load?</div>
+  <p class="lead">Your questions and your criticism are welcome.</p>
+  <div class="notes"><ul>
+    <li>The research question comes back. Then: questions.</li>
+    <li>Don't know the answer? "Good question, we did not test that yet. How would you do it?"</li>
+  </ul></div>
+</section>
+
+<!-- ═════════════ BACKUP: for the engineers ═════════════ -->
+<section class="slide divider" data-part="Backup" data-min="0">
+  <div class="tag backup">Backup</div>
+  <h1>For the conversation<br>with the engineers</h1>
+  <p class="lead">Background, methods and safety nets. Only when someone asks.</p>
+  <div class="notes"><ul><li>Jump here with the End key, or keep pressing →. Home goes back to the first slide.</li></ul></div>
+</section>
+
+<section class="slide" data-part="Backup" data-min="0">
+  <div class="tag backup">Backup · forces</div>
+  <h2>From g to newton</h2>
+  <div class="row">
+    <div class="col">
+      <p>An accelerometer measures what you <b>feel</b>, not how fast you accelerate: 1 g on a table, 0 g in free fall.</p>
+      <p>A slice of the can carries all the mass on the far side of it:</p>
+      <p><span class="formula">F = m<sub>beyond the slice</sub> · n · g</span></p>
+      <p class="small">Why calculate and not measure? A force sensor would measure in one place only, and would change the can itself. Engineers measure the acceleration and use a model too.</p>
+    </div>
+    <div class="col fig"><img src="{{loads}}" alt="The load at each moment"></div>
+  </div>
+  <div class="src"><b>Source:</b> practice flight, computed on a computer</div>
+</section>
+
+<section class="slide" data-part="Backup" data-min="0">
+  <div class="tag backup">Backup · vibrations</div>
+  <h2>The FFT and its limits</h2>
+  <div class="cards two">
+    <div class="card"><h3>Nyquist: 208 Hz</h3><p>The fastest vibration we can see is half of the sample rate: 416 / 2. A faster one shows up at a wrong frequency (aliasing): 230 Hz → 416 − 230 = 186 Hz.</p></div>
+    <div class="card"><h3>Finest step: 0.81 Hz</h3><p>Sample rate / number of samples = 416 / 512. The flight computer refines the strongest peak between two steps.</p></div>
+    <div class="card"><h3>One FFT = 1.2 s</h3><p>Slower than about 0.8 Hz does not fit. A shock of a few ms is spread over 1.2 s: that is why we also keep the peak g, and now every sample.</p></div>
+    <div class="card"><h3>X, Y and Z together</h3><p>The FFT adds the three directions: it does not depend on how the sensor sits, but it loses the direction.</p></div>
+  </div>
+</section>
+
+<section class="slide" data-part="Backup" data-min="0">
+  <div class="tag backup">Backup · sensor</div>
+  <h2>Why does the accelerometer stop at 16 g?</h2>
+  <ul>
+    <li>The LSM6DSO turns the acceleration into a 16-bit number: 65 536 steps.</li>
+    <li>The range is ±2, ±4, ±8 or ±16 g. At ±16 g one step is 0.000488 g. A larger range does not exist for this sensor.</li>
+    <li>Above 16 g the number stays at its maximum: the sensor is <b>saturated</b>. During the motor, a vibration on the saturated axis is lost too.</li>
+    <li>A shock sensor (for example up to ±200 g) would measure the landing, but with coarser steps for the small vibrations.</li>
+  </ul>
+  <p class="small">ESA asks that the CanSat <b>survives</b> 20 g. The sensor does not have to measure it.</p>
+</section>
+
+<section class="slide" data-part="Backup" data-min="0">
+  <div class="tag backup">Backup · parachute</div>
+  <h2>The drag coefficient Cd</h2>
+  <div class="row">
+    <div class="col fig"><img src="{{cd}}" alt="Descent rate and Cd against height"></div>
+    <div class="col" style="flex:0 0 470px">
+      <p class="small">In the steady descent: drag = weight.</p>
+      <p><span class="formula">½·ρ·v²·A·Cd = m·g</span></p>
+      <p class="small">ρ from our own pressure and temperature. Only the steady descent, and the median: insensitive to outliers.</p>
+      <p class="small">The speed comes from the barometer. When it changes fast (the parachute opens), a speed from altitudes is late: that is why the model gave 2.8 g and the sensor 4.1 g.</p>
+    </div>
+  </div>
+  <div class="src"><b>Source:</b> practice flight with a known Cd of 0.50</div>
+</section>
+
+<section class="slide" data-part="Backup" data-min="0">
+  <div class="tag backup">Backup · every sample</div>
+  <h2>How the flight report reads every sample</h2>
+  <div class="cards two">
+    <div class="card"><h3>Duration of a shock</h3><p>The time above half of its height (above 1 g). One sample lasts 2.4 ms.</p></div>
+    <div class="card"><h3>Speed change</h3><p><span class="formula">Δv = g · Σ (n − 1) · Δt</span>: the area under the curve, in the direction of the shock.</p></div>
+    <div class="card"><h3>Load without vibration</h3><p>Average over 0.1 s of X, Y and Z: the push of the motor without its 85 Hz vibration.</p></div>
+    <div class="card"><h3>Beyond 16 g</h3><p><span class="formula">n ≈ Δv<sub>barometer</sub> / (g · duration) + 1</span></p></div>
+  </div>
+</section>
+
+<section class="slide" data-part="Backup" data-min="0">
+  <div class="tag backup">Backup · sub-question 3</div>
+  <h2>Can we recognise the phases from the vibrations alone?</h2>
+  <div class="fig"><img src="{{phases}}" alt="Flight phases recognised from the vibration bands"></div>
+  <div class="src"><b>Source:</b> practice flight, computed on a computer · compared with our six lab tests</div>
+</section>
+
+<section class="slide" data-part="Backup" data-min="0">
+  <div class="tag backup">Backup · safety nets</div>
+  <h2>Safety nets in the flight code</h2>
+  <table>
+    <tr><th>What can go wrong</th><th>What the CanSat does</th></tr>
+    <tr><td>A sensor does not answer</td><td>3 long beeps per part, continues with the other sensors</td></tr>
+    <tr><td>Sensors do not work at 400 kHz</td><td>falls back to 100 kHz and says so</td></tr>
+    <tr><td>The sensor memory (FIFO) stops</td><td>the Teensy reads the sensor itself, on a fixed 416 Hz grid</td></tr>
+    <tr><td>One wrong pressure value</td><td>a launch needs 3 seconds in a row</td></tr>
+    <tr><td>A false launch, then the real one</td><td>the real launch starts a new file</td></tr>
+    <tr><td>Still in the air after 6 minutes</td><td>keeps measuring until it lies still</td></tr>
+    <tr><td>The SD card fails during the flight</td><td>only the fast files stop; the main file and the radio go on</td></tr>
+    <tr><td>The Teensy clock restarts after 71.6 min</td><td>a 64-bit clock: the times go on</td></tr>
+  </table>
+  <div class="src"><b>Source:</b> each line is a scenario in the computer simulation of the flight code</div>
+</section>
+
+<section class="slide" data-part="Backup" data-min="0">
+  <div class="tag backup">Backup · ground station</div>
+  <h2>The dashboards show only what was measured</h2>
+  <div class="row">
+    <div class="col fig"><img src="{{dash1}}" alt="Dashboard screen 1"></div>
+    <div class="col fig"><img src="{{dash2}}" alt="Dashboard screen 2"></div>
+  </div>
+  <ul class="small" style="margin-top:20px">
+    <li>Three receivers catch the same packets; the SD card keeps everything.</li>
+    <li>A missing value is a dash with the reason. Without a GPS fix, no position is drawn.</li>
+  </ul>
+  <div class="src"><b>Source:</b> dashboards replaying the practice flight</div>
+</section>
+
+<section class="slide" data-part="Backup" data-min="0">
+  <div class="tag backup">Backup · Q&amp;A</div>
+  <h2>Short answers</h2>
+  <table>
+    <tr><th>Question</th><th>Short answer</th></tr>
+    <tr><td>Your flight data are simulated. Why believe them?</td><td>We do not present them as results. We test our method where we know the answer.</td></tr>
+    <tr><td>Your sensor stops at 16 g. ESA asks 20 g.</td><td>The CanSat must survive 20 g; the sensor does not have to measure it.</td></tr>
+    <tr><td>How do you know your FFT is right?</td><td>Known frequencies from 5 to 195 Hz in a computer test; a 100 Hz tone on the real CanSat.</td></tr>
+    <tr><td>What if the radio loses packets?</td><td>The SD card keeps everything; three receivers catch the same packets.</td></tr>
+    <tr><td>You used AI for your code. How do you trust it?</td><td>We test with known answers, and we can explain every safety net.</td></tr>
+    <tr><td>What would you do differently?</td><td>Test on the real hardware earlier.</td></tr>
+  </table>
+</section>
+
+</div>
+<div id="notes"></div>
+<script>
+(function () {
+  var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+  var stage = document.getElementById('stage');
+  var notes = document.getElementById('notes');
+  var bar = document.getElementById('bar');
+  var i = 0, t0 = null, showNotes = false;
+  try { i = Math.min(slides.length - 1, parseInt(sessionStorage.getItem('slide') || '0', 10) || 0); } catch (e) {}
+  slides.forEach(function (s, k) {
+    var n = document.createElement('div');
+    n.className = 'num';
+    n.textContent = (k + 1) + ' / ' + slides.length;
+    s.appendChild(n);
+  });
+  function fit() {
+    var k = Math.min(window.innerWidth / 1600, window.innerHeight / 900);
+    stage.style.transform = 'translate(-50%, -50%) scale(' + k + ')';
+  }
+  function clock() {
+    if (t0 === null) return '';
+    var s = Math.floor((Date.now() - t0) / 1000);
+    return ' · time ' + Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2);
+  }
+  function show() {
+    slides.forEach(function (s, k) { s.classList.toggle('on', k === i); });
+    bar.style.width = (100 * (i + 1) / slides.length) + '%';
+    var s = slides[i], n = s.querySelector('.notes');
+    var min = s.getAttribute('data-min');
+    notes.innerHTML = '<div class="meta">' + s.getAttribute('data-part') +
+      (min !== '0' ? ' · ' + min + ' min for this part' : '') + clock() + '</div>' + (n ? n.innerHTML : '');
+    notes.classList.toggle('on', showNotes);
+    try { sessionStorage.setItem('slide', String(i)); } catch (e) {}
+  }
+  function go(k) { i = Math.max(0, Math.min(slides.length - 1, k)); show(); }
+  document.addEventListener('keydown', function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    var k = e.key;
+    if (k === 'ArrowRight' || k === 'PageDown' || k === ' ' || k === 'Enter') { go(i + 1); e.preventDefault(); }
+    else if (k === 'ArrowLeft' || k === 'PageUp' || k === 'Backspace') { go(i - 1); e.preventDefault(); }
+    else if (k === 'Home') go(0);
+    else if (k === 'End') go(slides.findIndex(function (s) { return s.classList.contains('divider'); }));
+    else if (k === 'n' || k === 'N') { showNotes = !showNotes; show(); }
+    else if (k === 't' || k === 'T') { t0 = t0 === null ? Date.now() : null; show(); }
+    else if (k === 'f' || k === 'F') {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
+      else document.exitFullscreen && document.exitFullscreen();
+    }
+  });
+  document.addEventListener('click', function (e) {
+    if (e.target.closest('#notes')) return;
+    go(e.clientX > window.innerWidth / 3 ? i + 1 : i - 1);
+  });
+  setInterval(function () { if (t0 !== null && showNotes) show(); }, 1000);
+  setTimeout(function () { document.getElementById('help').style.opacity = '0'; }, 8000);
+  window.addEventListener('resize', fit);
+  fit();
+  show();
+})();
+</script>
+</body>
+</html>
