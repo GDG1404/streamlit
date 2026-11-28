@@ -25,11 +25,22 @@ komen uit dashboard/krachten.py. De Cd van de parachute is CD_OEFEN (0,50):
 tools/krachten_analyse.py moet die terugvinden. Werkt ook met --radio en
 --live.
 
+Met --vlucht (zonder --radio) komen er ook de twee snelle bestanden bij,
+zoals de vluchtcode ze vanaf versie 2026-11-28 schrijft:
+  versnelling_<naam>.csv  elke meting van de LSM6DSO (416 per seconde)
+  hoogte_<naam>.csv       druk, temperatuur, hoogte, ... 20 keer per seconde
+(<naam> = de naam van het bestand, of NNN bij cansat27_NNN.csv). Ze beginnen
+25 s voor de herkende lancering. In de snelle versnelling zitten ook de
+trillingen die de FFT-kolommen van de oefenvlucht beschrijven (140 Hz bij
+het stijgen, 35 Hz in de vrije val, 2,5 Hz onder de parachute). Het
+hoofdbestand blijft precies hetzelfde als zonder de snelle bestanden.
+
 Gebruik:
   python gen_test_csv.py test_000.csv            # in één keer (replay)
   python gen_test_csv.py cansat27_live.csv --live  # 1 regel/s (live)
   python gen_test_csv.py radio_test.csv --radio  # zoals via de radio
   python gen_test_csv.py oefenvlucht.csv --vlucht  # een volledige vlucht
+  python gen_test_csv.py oefenvlucht.csv --vlucht --geen-snel  # zonder de snelle bestanden
 """
 
 import argparse
@@ -158,6 +169,12 @@ BOOST_G, BOOST_S = 10.0, 1.5   # de motor duwt 1,5 s met 10 g
 VRIJE_VAL_S = 1.8      # na het uitwerpen: zo lang vrije val tot de parachute opengaat
 OPEN_S = 0.35          # zo lang duurt het openklappen van de parachute
 NA_LANDING_S = 25.0    # zo lang ligt de CanSat nog stil na de landing
+HERKEND_S = 3.0        # de vluchtcode herkent de lancering ongeveer 3 s na de start
+SNEL_VOOR_S = 25.0     # de snelle bestanden beginnen 25 s voor de herkende lancering
+LSB_G = 0.000488       # LSM6DSO op ±16 g: 0,488 mg per stap (zoals de vluchtcode)
+# trillingen die de FFT-kolommen van de oefenvlucht beschrijven, in de snelle
+# versnelling (Z): fase → (Hz, amplitude in g)
+SNEL_TRILLING = {"stijgen": (140.0, 0.15), "vrije val": (35.0, 0.3), "parachute": (2.5, 0.05)}
 WIND_MS, WIND_NAAR = 4.5, 65.0    # wind: 4,5 m/s, de CanSat drijft naar 65° (ONO)
 LAT0, LON0 = 50.4583, 6.2219      # lanceerplaats (zoals de simulator van de dashboards)
 P_ZEE, H_VELD, T_VELD = 1016.0, 290.0, 15.5   # weer: druk op zeeniveau (hPa),
@@ -182,9 +199,24 @@ def _quaternion(heading, roll, pitch):
             cr * sp * cy + sr * cp * sy, cr * cp * sy - sr * sp * cy)
 
 
-def vlucht_regels(rng):
+def snelle_namen(pad):
+    """De namen van de snelle bestanden naast het hoofdbestand, zoals de
+    vluchtcode ze maakt: cansat27_007.csv → versnelling_007.csv en
+    hoogte_007.csv; een andere naam (oefenvlucht.csv) → versnelling_oefenvlucht.csv."""
+    map_, naam = os.path.split(pad)
+    stam = os.path.splitext(naam)[0]
+    if stam.startswith("cansat27_"):
+        stam = stam[len("cansat27_"):]
+    return (os.path.join(map_, f"versnelling_{stam}.csv"),
+            os.path.join(map_, f"hoogte_{stam}.csv"))
+
+
+def vlucht_regels(rng, snel=None):
     """Rekent een volledige vlucht uit, 416 keer per seconde (zoals de
     LSM6DSO), en geeft de logregels: een lijst van (t in s, regel).
+    Met snel = {} komen daar ook de regels van de snelle bestanden in:
+    snel["acc"] en snel["alt"] (een eigen toevalsgenerator, zodat het
+    hoofdbestand niet verandert).
 
     Natuurkunde: de motor duwt 1,5 s met 10 g, daarna vliegt de raket vrij
     door tot het hoogste punt (~1 km). Daar wordt de CanSat uitgeworpen
@@ -206,6 +238,11 @@ def vlucht_regels(rng):
     regels = []
     wind_e = WIND_MS * math.sin(math.radians(WIND_NAAR))
     wind_n = WIND_MS * math.cos(math.radians(WIND_NAAR))
+    if snel is not None:
+        rng2 = random.Random(12345)                 # eigen toeval: het hoofdbestand blijft gelijk
+        snel["acc"], snel["alt"] = [], []
+        snel_van = LANCERING_S + HERKEND_S - SNEL_VOOR_S
+        volgende_alt = snel_van
 
     while t_land is None or t < t_land + NA_LANDING_S:
         t += dt
@@ -276,6 +313,11 @@ def vlucht_regels(rng):
         piek = max(piek, math.sqrt(sum(a * a for a in f16)))
         # temperatuursensor: volgt de lucht traag (20 s), 1 °C warmer
         temp_sensor += (_lucht_temp(h) + 1.0 - temp_sensor) * dt / 20.0
+        if snel is not None and t >= snel_van:
+            _snel_regels(snel, rng2, t, fase, f16, h, temp_sensor, heading, fx, fy, fz,
+                         t_land, volgende_alt)
+            if t >= volgende_alt:
+                volgende_alt += 0.05
 
         gezien.add(fase)
         if t < volgende:
@@ -349,6 +391,49 @@ def vlucht_regels(rng):
     return regels
 
 
+def _snel_regels(snel, rng, t, fase, f16, h, temp_sensor, heading, fx, fy, fz,
+                 t_land, volgende_alt):
+    """Eén meting voor versnelling_*.csv, en 20 keer per seconde één voor
+    hoogte_*.csv, in het formaat van de vluchtcode."""
+    a = list(f16)
+    if fase in SNEL_TRILLING:
+        fhz, amp = SNEL_TRILLING[fase]
+        a[2] += amp * math.sin(2 * math.pi * fhz * t)
+    tel = [max(-32768, min(32767, round(v / LSB_G))) for v in a]   # ruwe waarden, ±16 g
+    t10 = int(round(t * 10000))
+    snel["acc"].append(f"{t10 // 10}.{t10 % 10},{tel[0] * LSB_G:.4f},{tel[1] * LSB_G:.4f},"
+                       f"{tel[2] * LSB_G:.4f},0")
+    if t < volgende_alt:
+        return
+    p = _druk(h) + rng.gauss(0, 0.018)
+    alt = 44330.0 * (1 - (p / 1014.0) ** 0.1903)               # zoals de vluchtcode
+    ligt = fase == "geland" and t_land is not None and t - t_land >= 0.53
+    roll = 0.0 if ligt else (4 * math.sin(0.9 * t) if fase == "parachute" else rng.gauss(0, 0.3))
+    pitch = -90.0 if ligt else (4 * math.cos(0.7 * t) if fase == "parachute"
+                                else rng.gauss(0, 0.3))
+    g = K.G
+    rp, rr = math.radians(pitch), math.radians(roll)
+    grav = (-g * math.sin(rp), g * math.sin(rr) * math.cos(rp), g * math.cos(rr) * math.cos(rp))
+    f4 = [max(-4 * g, min(4 * g, v * g + rng.gauss(0, 0.05))) for v in (fx, fy, fz)]
+    lacc = [v - w for v, w in zip(f4, grav)]
+    t10 = int(round(t * 10000))
+    snel["alt"].append(f"{t10 // 10}.{t10 % 10},{p:.3f},{temp_sensor:.2f},{alt:.2f},"
+                       f"{heading:.2f},{roll:.2f},{pitch:.2f},"
+                       f"{lacc[0]:.3f},{lacc[1]:.3f},{lacc[2]:.3f}")
+
+
+def schrijf_snel(pad, snel):
+    """De twee snelle bestanden, met de kopregels van de vluchtcode (CRLF)."""
+    acc_pad, alt_pad = snelle_namen(pad)
+    for p, kop, regels in ((acc_pad, "t_ms,ax_g,ay_g,az_g,filled", snel["acc"]),
+                           (alt_pad, "t_ms,press_hPa,temp_C,alt_m,heading,roll,pitch,"
+                                     "lacc_x,lacc_y,lacc_z", snel["alt"])):
+        with open(p, "w", newline="", encoding="utf-8") as fh:
+            fh.write(kop + "\r\n")
+            fh.write("\r\n".join(regels) + "\r\n")
+        print(f"{p}: {len(regels)} regels")
+
+
 def vlucht_radio(t, regel, rng):
     """RSSI, SNR en verlies voor een pakket van de oefenvlucht: de ontvanger
     staat 100 m van de lanceerplaats. In de raket zit de antenne binnenin
@@ -379,6 +464,8 @@ def main():
                    help="zoals via de Pico-ontvanger (radio), met RSSI en SNR")
     p.add_argument("--vlucht", action="store_true",
                    help="een volledige oefenvlucht (lancering tot landing)")
+    p.add_argument("--geen-snel", action="store_true",
+                   help="met --vlucht: zonder versnelling_*.csv en hoogte_*.csv")
     p.add_argument("--seed", type=int, default=1)
     args = p.parse_args()
     random.seed(args.seed)
@@ -415,7 +502,8 @@ def main():
 def schrijf_vlucht(args, cols):
     """Schrijft de oefenvlucht (--vlucht), eventueel zoals via de radio."""
     rng = random.Random(args.seed)
-    regels = vlucht_regels(rng)
+    snel = {} if not (args.radio or args.geen_snel) else None
+    regels = vlucht_regels(rng, snel)
     n = 0
     with open(args.out, "w", newline="", encoding="utf-8") as fh:
         fh.write(",".join(cols) + "\r\n")
@@ -438,6 +526,8 @@ def schrijf_vlucht(args, cols):
                 time.sleep(1.0)
     print(f"\n{args.out}: oefenvlucht, {n} regels, {len(cols)} kolommen "
           f"(Cd van de parachute = {CD_OEFEN})")
+    if snel is not None:
+        schrijf_snel(args.out, snel)
 
 
 if __name__ == "__main__":

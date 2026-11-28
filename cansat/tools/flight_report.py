@@ -28,9 +28,19 @@ The CanSat data (mass, parachute) come from dashboard\\krachten.py, the
 calculations from tools\\krachten_analyse.py: the numbers are the same as
 on the dashboards.
 
+The fast files (flight code 2026-11-28 and later): next to cansat27_NNN.csv
+the SD card holds versnelling_NNN.csv (every sample of the accelerometer) and
+hoogte_NNN.csv (the altitude 20 times per second). Put them in the same
+folder: the report finds them itself and adds two sections (every sample:
+the shocks and the forces; the vibration spectrogram). Without them the
+report is the same as before.
+  --acc, --alt  other names for the fast files
+  --no-fast     leave the fast files out
+
 Practice without a flight:
   py tools\\gen_test_csv.py metingen\\oefenvlucht.csv --vlucht
   py tools\\flight_report.py metingen\\oefenvlucht.csv
+(gen_test_csv also writes versnelling_oefenvlucht.csv and hoogte_oefenvlucht.csv)
 """
 
 import argparse
@@ -528,6 +538,315 @@ def radio_numbers(path, r):
 
 
 # ═════════════════════════════════════════════════════════════
+#  THE FAST FILES (flight code 2026-11-28 and later)
+# ═════════════════════════════════════════════════════════════
+FAST_ACC_HEAD = ["t_ms", "ax_g", "ay_g", "az_g", "filled"]
+FAST_ALT_HEAD = ["t_ms", "press_hPa", "temp_C", "alt_m", "heading", "roll", "pitch",
+                 "lacc_x", "lacc_y", "lacc_z"]
+LIMIT_G = 15.9                 # a sample at the sensor limit (±16 g: 15.99 g)
+LOAD_AVG_S = 0.1               # the load without the vibration: average over 0.1 s
+BOOST_G = 2.0                  # the motor pushes: the load without vibration is above 2 g
+MIN_HZ = 1.0                   # slower movements are left out of the phase spectra
+
+
+def fast_paths(src):
+    """The fast files next to the main file, named as the flight code names
+    them: cansat27_007.csv → versnelling_007.csv and hoogte_007.csv. Another
+    name (oefenvlucht.csv) → versnelling_oefenvlucht.csv, hoogte_oefenvlucht.csv."""
+    folder, name = os.path.split(src)
+    stem = os.path.splitext(name)[0]
+    if stem.startswith("cansat27_"):
+        stem = stem[len("cansat27_"):]
+    return (os.path.join(folder, f"versnelling_{stem}.csv"),
+            os.path.join(folder, f"hoogte_{stem}.csv"))
+
+
+def load_fast(path, head):
+    """A fast file → array (rows × columns) and the number of broken lines
+    (e.g. a last line cut off by a write error). The time must go forward."""
+    good, bad = [], 0
+    with open(path, newline="", encoding="utf-8", errors="replace") as fh:
+        first = [k.strip() for k in fh.readline().strip().split(",")]
+        if first != head:
+            raise ValueError(f"{os.path.basename(path)}: the first line must be {','.join(head)}")
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            parts = line.split(",")
+            try:
+                if len(parts) != len(head):
+                    raise ValueError
+                good.append([float(v) for v in parts])
+            except ValueError:
+                bad += 1
+    a = np.array(good, dtype=float).reshape(-1, len(head))
+    if len(a) > 1:                                 # only rows where the time goes forward
+        keep = np.concatenate([[True], np.diff(a[:, 0]) > 0])
+        bad += int((~keep).sum())
+        a = a[keep]
+    return a, bad
+
+
+def moving_mean(x, n):
+    """Centred average over n samples (the ends: over the samples there)."""
+    n = max(1, int(n))
+    k = np.ones(n)
+    return np.convolve(x, k, mode="same") / np.convolve(np.ones(len(x)), k, mode="same")
+
+
+def segment_spectrum(t, xyz, fs, a, b, pad_to=8192):
+    """Amplitude spectrum (g) of X, Y and Z together, between a and b seconds:
+    every direction without its mean, a Hann window, then √(X² + Y² + Z²)."""
+    sel = (t >= a) & (t <= b)
+    if sel.sum() < 64:
+        return None
+    w = np.hanning(int(sel.sum()))
+    nfft = max(pad_to, 1 << int(np.ceil(np.log2(len(w)))))
+    p = 0
+    for x in xyz:
+        seg = x[sel] - x[sel].mean()
+        p = p + (2 * np.abs(np.fft.rfft(seg * w, nfft)) / w.sum()) ** 2
+    return np.fft.rfftfreq(nfft, 1 / fs), np.sqrt(p)
+
+
+def strongest_peaks(f, amp, n=2, lo=MIN_HZ, sep=3.0, rel=0.1):
+    """The n strongest local peaks above lo Hz, at least sep Hz apart. A
+    second peak only when it has at least rel of the strongest (no noise)."""
+    i = np.arange(1, len(amp) - 1)
+    i = i[(amp[i] > amp[i - 1]) & (amp[i] >= amp[i + 1]) & (f[i] >= lo)]
+    out = []
+    for j in i[np.argsort(amp[i])[::-1]]:
+        if out and amp[j] < rel * out[0][1]:
+            break
+        if all(abs(f[j] - g) >= sep for g, _ in out):
+            out.append((float(f[j]), float(amp[j])))
+        if len(out) == n:
+            break
+    return out
+
+
+def climb_speed(t, h, half=0.25):
+    """Vertical speed (m/s, + = up) from the altitude: a straight line
+    through the points within ±half s of each moment."""
+    v = np.full(len(t), np.nan)
+    j0 = j1 = 0
+    for i, ti in enumerate(t):
+        while t[j0] < ti - half:
+            j0 += 1
+        while j1 < len(t) and t[j1] <= ti + half:
+            j1 += 1
+        if j1 - j0 >= 4:
+            tt = t[j0:j1] - ti
+            hh = h[j0:j1]
+            v[i] = float(np.sum(tt * (hh - hh.mean())) / np.sum(tt * tt))
+    return v
+
+
+def shock(t, m, ms, i):
+    """One shock around sample i. ms: the acceleration in the direction of
+    the shock, averaged over ~10 ms (less noise; a push the other way, like
+    the drag before the parachute opens, does not count). Duration: the time
+    above half of its height (above 1 g). Speed change: the area above 1 g,
+    where it is above 10 % of its height."""
+    peak_s = float(ms[i])
+    half, base = 1 + 0.5 * (peak_s - 1), 1 + 0.1 * (peak_s - 1)
+
+    def span(level):
+        a = b = i
+        while a > 0 and ms[a - 1] > level:
+            a -= 1
+        while b < len(ms) - 1 and ms[b + 1] > level:
+            b += 1
+        return a, b
+    a, b = span(half)
+    a2, b2 = span(base)
+    dt = float(np.median(np.diff(t)))
+    j = a2 + int(np.argmax(m[a2:b2 + 1]))
+    return {"peak": float(m[j]), "t_peak": float(t[j]), "width": (b - a + 1) * dt,
+            "t0": float(t[a2]), "t1": float(t[b2]), "i0": a2, "i1": b2,
+            "dv": float(np.sum(m[a2:b2 + 1] - 1.0) * dt * K.G),
+            "half_from": float(t[a]), "half_to": float(t[b])}
+
+
+def fast_numbers(d, r, acc, alt):
+    """Everything the report uses from the fast files, on the time axis of
+    the report (s since the launch). acc, alt: (array, broken lines) or None."""
+    if r is None:
+        return None
+    off = d["millis"][0] / 1000.0 + r["t_bestand"]     # Teensy clock (s) at the launch
+    t_main, f = r["t"], r["f"]
+    t_top, t_open, t_land = float(t_main[f["top"]]), float(r["t_open"]), float(t_main[f["klap"]])
+    fx = {"t_top": t_top, "t_open": t_open, "t_land": t_land, "acc": None, "alt": None,
+          "r": r, "t_main": t_main, "peak_main": r["piek"]}
+
+    if alt is not None and len(alt[0]) > 20:
+        H, bad = alt
+        t = H[:, 0] / 1000.0 - off
+        if t[0] < t_top and t[-1] > 0:                # it belongs to this flight
+            pad = t < -1.0
+            ground = float(np.median(H[pad, 3])) if pad.sum() >= 5 else \
+                float(np.median(d["alt_m"][max(0, f["lancering"] - 30):f["lancering"] + 1]))
+            h = H[:, 3] - ground
+            v = climb_speed(t, h)
+            it = int(np.argmax(h))
+            up = (t > 0) & (t < t_top)
+            calm = (t > t_open + 5) & (t < t_land - 5)
+            fx["alt"] = {"t": t, "h": h, "v": v, "bad": bad, "n": len(t),
+                         "rate": (len(t) - 1) / (t[-1] - t[0]),
+                         "longest_gap": float(np.max(np.diff(t))) if len(t) > 1 else 0.0,
+                         "apogee": float(h[it]), "t_top": float(t[it]),
+                         "climb_max": float(np.nanmax(v[up])) if up.any() else float("nan"),
+                         "t_climb_max": float(t[up][np.nanargmax(v[up])]) if up.any() else float("nan"),
+                         "descent": float(-np.nanmedian(v[calm])) if calm.sum() > 20 else float("nan"),
+                         "start": float(t[0])}
+
+    if acc is None or len(acc[0]) < 500:
+        return fx
+    A, bad = acc
+    t = A[:, 0] / 1000.0 - off
+    if not (t[0] < 0 < t[-1]):                     # it must hold the launch
+        return fx
+    ax, ay, az = A[:, 1], A[:, 2], A[:, 3]
+    m = np.sqrt(ax * ax + ay * ay + az * az)
+    dts = np.diff(t)
+    steady = dts < 3 * np.median(dts)                # the times have steps of 0.1 ms: use the mean
+    fs = 1.0 / float(np.mean(dts[steady]))
+    n_avg = int(round(LOAD_AVG_S * fs))
+    sx, sy, sz = (moving_mean(c, n_avg) for c in (ax, ay, az))
+    load = np.sqrt(sx * sx + sy * sy + sz * sz)    # the load without the vibration
+    vib = np.sqrt((ax - sx) ** 2 + (ay - sy) ** 2 + (az - sz) ** 2)
+    clip = (np.abs(ax) >= LIMIT_G) | (np.abs(ay) >= LIMIT_G) | (np.abs(az) >= LIMIT_G)
+    a = {"t": t, "m": m, "load": load, "xyz": (ax, ay, az), "fs": fs, "n": len(t), "bad": bad,
+         "start": float(t[0]), "end": float(t[-1]),
+         "gaps": int(np.sum(dts > 3.0 / fs)), "longest_gap": float(dts.max()),
+         "filled": float(A[:, 4].mean()), "clip_s": float(clip.sum() / fs),
+         "clip": clip}
+    pad = (t < -1.0)
+    if pad.sum() > 2 * fs:
+        a["pad_g"] = float(np.median(m[pad]))
+        a["pad_noise_mg"] = float(np.std(m[pad]) * 1000)
+
+    # the motor: the load without vibration above 2 g, around the strongest push
+    win = (t > -3) & (t < min(t_top, 6.0))
+    moments = []
+    if win.any() and load[win].max() > BOOST_G:
+        i = np.flatnonzero(win)[int(np.argmax(load[win]))]
+        b0 = b1 = i
+        while b0 > 0 and load[b0 - 1] > BOOST_G:
+            b0 -= 1
+        while b1 < len(t) - 1 and load[b1 + 1] > BOOST_G:
+            b1 += 1
+        inner = slice(b0 + n_avg, max(b0 + n_avg + 1, b1 - n_avg))
+        push = float(np.median(load[inner]))
+        m10 = moving_mean(m, max(1, int(round(0.01 * fs))))
+        h0, h1 = b0, b1                            # duration: above half of the push
+        half = 1 + 0.5 * (push - 1)
+        while h0 < h1 and m10[h0] < half:
+            h0 += 1
+        while h1 > h0 and m10[h1] < half:
+            h1 -= 1
+        boost = {"name": "launch", "t0": float(t[b0]), "t1": float(t[b1]),
+                 "width": float(t[h1] - t[h0]), "peak": float(m[b0:b1 + 1].max()),
+                 "t_peak": float(t[b0 + int(np.argmax(m[b0:b1 + 1]))]),
+                 "push": push,
+                 "vib_amp": float(np.sqrt(2) * np.sqrt(np.mean(vib[inner] ** 2))),
+                 "clipped": float(clip[b0:b1 + 1].mean()),
+                 "dv": float(np.sum(m[b0:b1 + 1] - 1.0) / fs * K.G)}
+        a["boost"] = boost
+        moments.append(boost)
+    # the parachute: the largest load without vibration (a short shock is not
+    # the parachute filling: it is kept apart), and the landing: the largest value
+    k10 = max(1, int(round(0.01 * fs)))
+    m10 = moving_mean(m, k10)
+
+    def along(i):
+        """The acceleration in the direction of sample i (10 ms average)."""
+        u = np.array([sx[i], sy[i], sz[i]])
+        u = u / max(np.linalg.norm(u), 1e-9)
+        return moving_mean(ax * u[0] + ay * u[1] + az * u[2], k10)
+
+    for name, lo, hi in (("chute opens", t_top - 2.0, max(t_open, t_top) + 3.0),
+                         ("landing", t_land - 3.0, t_land + 3.0)):
+        sel = np.flatnonzero((t > lo) & (t < hi))
+        if a.get("boost") and name == "chute opens":
+            sel = sel[t[sel] > a["boost"]["t1"] + 0.5]
+        if len(sel) < 10:
+            continue
+        if name == "chute opens":
+            i = sel[int(np.argmax(load[sel]))]
+            near = sel[np.abs(t[sel] - t[i]) <= 0.15]
+            i = near[int(np.argmax(m10[near]))]
+        else:
+            i = sel[int(np.argmax(m10[sel]))]
+        s = shock(t, m, along(i), i)
+        s["name"] = name
+        s["clipped"] = bool(clip[s["i0"]:s["i1"] + 1].any())
+        moments.append(s)
+        if name == "chute opens":                  # a short shock apart from it?
+            out = sel[(t[sel] < s["t0"] - 0.1) | (t[sel] > s["t1"] + 0.1)]
+            if len(out) and m10[out].max() > 2.0 and m10[out].max() > 0.5 * m10[i]:
+                j = out[int(np.argmax(m10[out]))]
+                s2 = shock(t, m, along(j), j)
+                s2["name"] = "short shock"
+                s2["clipped"] = bool(clip[s2["i0"]:s2["i1"] + 1].any())
+                moments.append(s2)
+    order = ["launch", "short shock", "chute opens", "landing"]
+    moments.sort(key=lambda x: (x["t_peak"], order.index(x["name"])))
+    a["moments"] = moments
+
+    # the barometer: speed changes, for "two sensors, one answer"
+    if fx["alt"] is not None:
+        ta, va = fx["alt"]["t"], fx["alt"]["v"]
+
+        def v_at(t0, t1):
+            sel = (ta >= t0) & (ta <= t1) & np.isfinite(va)
+            return float(np.median(va[sel])) if sel.sum() >= 3 else float("nan")
+        for s in moments:
+            if s["name"] == "launch":
+                up = (ta > s["t1"] - 0.5) & (ta < s["t1"] + 1.5) & np.isfinite(va)
+                s["dv_baro"] = float(np.max(va[up])) if up.any() else float("nan")
+                if np.isfinite(s["dv_baro"]) and s["width"] > 0.2:
+                    s["push_baro"] = s["dv_baro"] / (s["width"] * K.G) + 1.0
+            elif s["name"] == "short shock":
+                continue
+            elif s["name"] == "chute opens":
+                before = v_at(s["t0"] - 0.6, s["t0"] - 0.1)
+                after = v_at(s["t1"] + 1.0, s["t1"] + 3.0)
+                s["dv_baro"] = after - before
+            else:
+                s["dv_baro"] = -v_at(s["t0"] - 4.0, s["t0"] - 1.0)
+                if s["clipped"] and np.isfinite(s["dv_baro"]) and s["width"] > 0:
+                    s["peak_est"] = s["dv_baro"] / (s["width"] * K.G) + 1.0
+
+    # the strongest frequencies per phase, against the FFT of the flight computer
+    phases_ = []
+    if a.get("boost"):
+        bst = a["boost"]
+        phases_.append(("ascent: the motor", bst["t0"] + 0.1, bst["t1"] - 0.1))
+        phases_.append(("ascent: after the motor", bst["t1"] + 0.3, t_top - 0.3))
+    phases_.append(("descent under the parachute", t_open + 5.0, t_land - 5.0))
+    peak_hz = col(d, "fft_peak_hz")
+    rows = []
+    for label, lo, hi in phases_:
+        if hi - lo < 0.4:
+            continue
+        sp = segment_spectrum(t, a["xyz"], fs, lo, hi)
+        if sp is None:
+            continue
+        pk = strongest_peaks(*sp)
+        sel = (t_main > lo + 0.6) & (t_main <= hi + 0.6) & np.isfinite(peak_hz)   # FFT of the last 1.23 s
+        main_hz = float(np.median(peak_hz[sel])) if sel.any() else float("nan")
+        match = np.isfinite(main_hz) and any(abs(fz - main_hz) <= max(1.5, 0.05 * main_hz)
+                                             for fz, _ in pk)
+        rows.append({"label": label, "lo": lo, "hi": hi, "peaks": pk, "main_hz": main_hz,
+                     "match": bool(match)})
+    a["phase_freq"] = rows
+    fx["acc"] = a
+    return fx
+
+
+# ═════════════════════════════════════════════════════════════
 #  CHARTS (each one a PNG for the slides)
 # ═════════════════════════════════════════════════════════════
 def shade_phases(ax, r, label=True):
@@ -1002,6 +1321,348 @@ def fig_radio(radios, r, sub, path):
         save(fig, path)
 
 
+def spectrogram(t, xyz, fs, a, b, n, hop):
+    """Short FFTs of n samples every hop samples, between a and b seconds:
+    time centres, frequencies and the amplitude (g) of X, Y and Z together."""
+    i0, i1 = np.searchsorted(t, a), np.searchsorted(t, b)
+    if i1 - i0 < n + hop:
+        return None
+    w = np.hanning(n)
+    starts = np.arange(i0, i1 - n, hop)
+    p = 0
+    for x in xyz:
+        seg = np.stack([x[s:s + n] for s in starts])
+        seg = seg - seg.mean(axis=1, keepdims=True)
+        p = p + (2 * np.abs(np.fft.rfft(seg * w, axis=1)) / w.sum()) ** 2
+    tc = t[starts + n // 2]
+    return tc, np.fft.rfftfreq(n, 1 / fs), np.sqrt(p)
+
+
+def fig_fast_acceleration(fx, sub, path):
+    a = fx["acc"]
+    t, m, load = a["t"], a["m"], a["load"]
+    x0, x1 = max(t[0], -5.0), min(t[-1], fx["t_land"] + 5.0)
+    with plt.rc_context(STYLE):
+        fig = plt.figure(figsize=FIG)
+        gs = fig.add_gridspec(2, 3, height_ratios=[1.1, 1], hspace=0.42, wspace=0.22,
+                              left=0.07, right=0.98, top=0.84, bottom=0.09)
+        KA.titel(fig, "Every sample of the accelerometer",
+                 sub + f" · LSM6DSO, {a['fs']:.0f} samples per second, X, Y and Z together")
+        a0 = fig.add_subplot(gs[0, :])
+        sel = (t >= x0) & (t <= x1)
+        a0.plot(t[sel], m[sel], color=BLUE, lw=0.6, label="every sample")
+        tm, pk = fx["t_main"], fx["peak_main"]
+        ok = np.isfinite(pk) & (tm >= x0) & (tm <= x1)
+        if ok.any():
+            a0.plot(tm[ok], pk[ok], "o", ms=4, color=ORANGE,
+                    label="main file: the largest value of each second")
+        a0.axhline(K.SENSOR_MAX_G, color=MUTED, lw=1.1, ls=(0, (4, 3)))
+        a0.text(x1, K.SENSOR_MAX_G, "sensor limit 16 g ", ha="right", va="bottom", fontsize=10,
+                color=INK2)
+        a0.set_xlim(x0, x1)
+        a0.set_ylim(0, K.SENSOR_MAX_G + 2.5)
+        a0.set_ylabel("acceleration (g)")
+        a0.set_xlabel("time since the launch (s)")
+        a0.set_title("The whole flight")
+        a0.legend(loc="upper center", bbox_to_anchor=(0.5, 0.80), ncol=2, frameon=False,
+                  fontsize=10)
+        names = {"launch": "The motor", "chute opens": "The parachute opens",
+                 "landing": "The landing"}
+        for k, name in enumerate(("launch", "chute opens", "landing")):
+            ax = fig.add_subplot(gs[1, k])
+            s = next((x for x in a["moments"] if x["name"] == name), None)
+            ax.set_title(names[name])
+            if s is None:
+                ax.text(0.5, 0.5, "not found", transform=ax.transAxes, ha="center", color=INK2)
+                ax.set_xticks([])
+                ax.set_yticks([])
+                continue
+            if name == "launch":
+                lo, hi = s["t0"] - 0.3, s["t1"] + 0.4
+            else:
+                span = max(0.06, s["t1"] - s["t0"])
+                lo, hi = s["t0"] - 1.5 * span - 0.05, s["t1"] + 2.5 * span + 0.05
+            z = (t >= lo) & (t <= hi)
+            ax.plot(t[z], m[z], color=BLUE, lw=0.8, marker="o" if z.sum() < 260 else None,
+                    ms=2.2, label="every sample")
+            if name == "launch":
+                ax.plot(t[z], load[z], color=ORANGE, lw=2, label="without the vibration")
+                ax.legend(loc="lower center", frameon=False, fontsize=9)
+                txt = f"{at_least_fast(s)}{s['push']:.1f} g push"
+            else:
+                ax.axvspan(s["half_from"], s["half_to"], color=SHADE, lw=0, zorder=0)
+                txt = f"{at_least_fast(s)}{s['peak']:.1f} g · {s['width'] * 1000:.0f} ms"
+            ax.axhline(K.SENSOR_MAX_G, color=MUTED, lw=1, ls=(0, (4, 3)))
+            ax.text(0.03, 0.95, txt, transform=ax.transAxes, va="top", fontsize=11,
+                    color=INK, fontweight="bold")
+            ax.set_xlim(lo, hi)
+            ax.set_ylim(0, K.SENSOR_MAX_G + 2.5)
+            ax.set_xlabel("time since the launch (s)")
+        save(fig, path)
+    return True
+
+
+def at_least_fast(s):
+    return "≥ " if s.get("clipped") else ""
+
+
+def fig_spectrogram(fx, sub, path):
+    a = fx["acc"]
+    t, fs = a["t"], a["fs"]
+    zoom = (max(t[0], -1.0), min(t[-1], max(fx["t_open"], fx["t_top"]) + 3.0))
+    whole = (max(t[0], -5.0), min(t[-1], fx["t_land"] + 5.0))
+    S1 = spectrogram(t, a["xyz"], fs, *zoom, n=128, hop=8)
+    S2 = spectrogram(t, a["xyz"], fs, *whole, n=512, hop=64)
+    if S1 is None or S2 is None:
+        return False
+    vmax = max(float(S1[2].max()), float(S2[2].max()), 0.01)
+    with plt.rc_context(STYLE):
+        fig, (a1, a2) = plt.subplots(2, 1, figsize=FIG)
+        fig.subplots_adjust(left=0.08, right=0.89, top=0.84, bottom=0.09, hspace=0.42)
+        KA.titel(fig, "The vibration in time and frequency (spectrogram)",
+                 sub + " · short FFTs of every sample, X, Y and Z together · darker = stronger")
+        for ax, (tc, fr, P), lab in ((a1, S1, "From the launch to just after the parachute "
+                                      "opens · FFT of 128 samples (0.3 s): sharp in time"),
+                                     (a2, S2, "The whole flight · FFT of 512 samples (1.2 s), "
+                                      "as the flight computer: sharp in frequency")):
+            mesh = ax.pcolormesh(tc, fr, np.maximum(P.T, 1e-4), cmap=SEQ,
+                                 norm=LogNorm(vmin=1e-3, vmax=vmax), shading="nearest",
+                                 rasterized=True)
+            ax.set_ylim(0, min(F_NYQUIST, fs / 2))
+            ax.set_yticks([0, 10, 30, 60, 120, 208])
+            ax.set_ylabel("frequency (Hz)")
+            ax.set_title(lab)
+            ax.grid(False)
+            for te in (0.0, fx["t_top"], fx["t_open"], fx["t_land"]):
+                if tc[0] <= te <= tc[-1]:
+                    ax.axvline(te, color=ORANGE, lw=1, ls=(0, (3, 3)))
+        a2.set_xlabel("time since the launch (s)")
+        cax = fig.add_axes([0.905, 0.12, 0.015, 0.68])
+        cb = fig.colorbar(mesh, cax=cax)
+        ticks = [v for v in (0.001, 0.01, 0.1, 1, 10) if v <= vmax * 1.001]
+        cb.set_ticks(ticks)
+        cb.set_ticklabels([f"{v:g}" for v in ticks])
+        cb.minorticks_off()
+        cb.outline.set_visible(False)
+        cax.set_title("g", fontsize=10, color=INK2, pad=10)
+        save(fig, path)
+    return True
+
+
+def fig_fast_altitude(fx, r, sub, path):
+    h = fx["alt"]
+    t = h["t"]
+    x0, x1 = max(t[0], -5.0), min(t[-1], fx["t_land"] + 5.0)
+    tm, f = r["t"], r["f"]
+    with plt.rc_context(STYLE):
+        fig, (a1, a2) = plt.subplots(2, 1, figsize=FIG, sharex=True)
+        fig.subplots_adjust(left=0.08, right=0.97, top=0.84, bottom=0.09, hspace=0.30)
+        KA.titel(fig, f"Altitude 20 times per second: apogee {h['apogee']:.0f} m",
+                 sub + f" · {BAROMETER}, {h['rate']:.0f} per second, each value at its own "
+                       "measuring time")
+        sel = (t >= x0) & (t <= x1)
+        a1.plot(t[sel], h["h"][sel], color=BLUE, lw=1.2, label="fast file (20 per second)")
+        ok = (tm >= x0) & (tm <= x1)
+        a1.plot(tm[ok], f["hoogte"][ok], "o", ms=4, color=ORANGE, label="main file (1 per second)")
+        a1.plot(h["t_top"], h["apogee"], "v", ms=10, color=INK)
+        a1.annotate(f"{h['apogee']:.0f} m at {h['t_top']:.2f} s", (h["t_top"], h["apogee"]),
+                    xytext=(10, -4), textcoords="offset points", fontsize=11, color=INK)
+        a1.set_ylabel("height above the launch site (m)")
+        a1.legend(loc="upper right", frameon=False, fontsize=10)
+        a1.set_title("Height")
+        a2.plot(t[sel], h["v"][sel], color=BLUE, lw=1.2, label="fast file")
+        a2.plot(tm[ok], -f["daal"][ok], "o", ms=4, color=ORANGE, label="main file")
+        a2.axhline(0, color=AXIS, lw=0.8)
+        a2.set_ylabel("vertical speed (m/s, + = up)")
+        a2.set_xlabel("time since the launch (s)")
+        a2.set_title(f"Vertical speed · fastest climb {h['climb_max']:.0f} m/s")
+        a2.legend(loc="upper right", frameon=False, fontsize=10)
+        a1.set_xlim(x0, x1)
+        save(fig, path)
+    return True
+
+
+def speed(v):
+    return num(v, 1, "m/s") if np.isfinite(v) else "—"
+
+
+def fast_sections(rep, fx, fp, sub):
+    """The sections of the fast files. Gives the rows for the data quality,
+    the findings and the methods."""
+    quality, find, meth = [], [], []
+    if fx is None:
+        return quality, find, meth
+    a, h = fx["acc"], fx["alt"]
+    names = {"launch": "The motor (launch)", "chute opens": "The parachute opens",
+             "landing": "The landing", "short shock": "A short shock near the apogee"}
+
+    # ── the shocks and the forces, sample by sample ──────────
+    if a is not None:
+        fig_fast_acceleration(fx, sub, fp("17_fast_acceleration.png"))
+        body = rep.figure(fp("17_fast_acceleration.png"),
+                          "Top: every sample of the accelerometer (blue) and the largest value "
+                          "of each second in the main file (orange). Bottom: the three big "
+                          "moments, sample by sample. The grey band is the time above half of "
+                          "the height of the shock.")
+        peak_main = fx["peak_main"]
+        rows, keep = [], []
+        for s in a["moments"]:
+            sel = (fx["t_main"] > s["t0"] - 0.2) & (fx["t_main"] < s["t1"] + 1.2) & \
+                np.isfinite(peak_main)
+            pm = float(np.max(peak_main[sel])) if sel.any() else float("nan")
+            pre = at_least_fast(s)
+            width = (f"{s['width']:.2f} s" if s["name"] == "launch"
+                     else f"{s['width'] * 1000:.0f} ms")
+            dv = f"{pre}{s['dv']:.1f} m/s"
+            dvb = speed(abs(s.get("dv_baro", float("nan"))))
+            force = f"{pre}{s['peak'] * K.G * K.MASS_KG:.0f} N"
+            rows.append((names[s["name"]], f"{pre}{s['peak']:.1f} g", num(pm, 1, "g"),
+                         width, dv, dvb, force))
+            keep += [(f"{names[s['name']]}: peak (every sample)", f"{pre}{s['peak']:.1f} g"),
+                     (f"{names[s['name']]}: peak (main file)", num(pm, 1, "g")),
+                     (f"{names[s['name']]}: duration", width),
+                     (f"{names[s['name']]}: speed change, accelerometer", dv),
+                     (f"{names[s['name']]}: speed change, barometer", dvb),
+                     (f"{names[s['name']]}: force at the peak", force)]
+        body += table_k(rows, ("moment", "peak, every sample", "peak, main file",
+                               "duration", "speed change: accelerometer",
+                               "speed change: barometer", "force at the peak"), "tvvvvvv")
+        b = a.get("boost")
+        land = next((s for s in a["moments"] if s["name"] == "landing"), None)
+        key = []
+        if b is not None:
+            key.append(("Motor: push without the vibration",
+                        f"{'≥ ' if b['clipped'] > 0.5 else ''}{b['push']:.1f} g"))
+            key.append(("Motor: vibration on top of it", f"± {b['vib_amp']:.1f} g"))
+            if np.isfinite(b.get("push_baro", float("nan"))):
+                key.append(("Motor: push from the barometer", f"{b['push_baro']:.1f} g"))
+        if land is not None and np.isfinite(land.get("peak_est", float("nan"))):
+            key.append(("Landing: real peak, estimated", f"about {land['peak_est']:.0f} g"))
+        key.append(("At the sensor limit (16 g)", f"{a['clip_s']:.2f} s"))
+        if "pad_g" in a:
+            key.append(("On the pad (must be 1.000 g)", f"{a['pad_g']:.3f} g · noise "
+                                                       f"{a['pad_noise_mg']:.1f} mg"))
+        keep += key
+        rep.keep("Every sample: shocks and forces", keep)
+        explain = [
+            "The flight computer writes <b>every sample</b> of the accelerometer in "
+            "<i>versnelling_NNN.csv</i>, about 417 per second, each with its own measuring "
+            "time. The main file keeps only the largest value of each second.",
+            "<b>Duration:</b> the time the shock stays above half of its height. One sample "
+            f"lasts {1000 / a['fs']:.1f} ms, so a shock of 30 ms has about "
+            f"{0.03 * a['fs']:.0f} samples.",
+            "<b>Speed change:</b> the area under the curve above 1 g, times g: "
+            "<span class='formula'>Δv = g · Σ (n − 1) · Δt</span>. The barometer gives the "
+            "same speed change in another way: from the height, 20 times per second. Two "
+            "sensors, one answer: if they agree, we can trust both.",
+            "<b>Without the vibration:</b> the average over 0.1 s takes the fast vibration "
+            "(the motor: tens of Hz) out. What is left is the push of the motor. The largest "
+            "value of each second is push + vibration together.",
+            "<b>Two shocks near the apogee?</b> A short one (the CanSat leaves the rocket) and a "
+            "longer one (the parachute fills). The main file cannot tell them apart; every "
+            "sample can. The parachute is the shock with the largest load without vibration.",
+            "<b>Sensor limit:</b> above 16 g the sensor shows 16 g (≥). Then the speed change "
+            "of the barometer tells how strong the shock really was: "
+            "<span class='formula'>n ≈ Δv / (g · duration) + 1</span>."]
+        body += (f"<div class='cols'><div><h3>How we measured</h3>{bullets(explain)}</div>"
+                 f"<div><h3>Key numbers</h3>{table(key)}</div></div>")
+        if h is not None:
+            fig_fast_altitude(fx, fx["r"], sub, fp("19_altitude_fast.png"))
+            body += rep.figure(fp("19_altitude_fast.png"),
+                               "The height and the vertical speed 20 times per second (blue), "
+                               "with the main file (orange, 1 per second).")
+        chute = next((s for s in a["moments"] if s["name"] == "chute opens"), None)
+        lead = "Every sample of the flight, 417 per second."
+        if chute is not None:
+            lead = (f"Sample by sample, the parachute shock was <b>{at_least_fast(chute)}"
+                    f"{chute['peak']:.1f} g for {chute['width'] * 1000:.0f} ms</b>: a speed "
+                    f"change of {chute['dv']:.1f} m/s.")
+            find.append(f"Sample by sample, the parachute opened with {at_least_fast(chute)}"
+                        f"{chute['peak']:.1f} g for {chute['width'] * 1000:.0f} ms (a speed "
+                        f"change of {chute['dv']:.1f} m/s).")
+        if b is not None:
+            lead += (f" The motor pushed with {'≥ ' if b['clipped'] > 0.5 else ''}"
+                     f"{b['push']:.1f} g for {b['width']:.2f} s; the vibration added "
+                     f"± {b['vib_amp']:.1f} g.")
+            find.append(f"Without the vibration, the motor pushed with "
+                        f"{'≥ ' if b['clipped'] > 0.5 else ''}{b['push']:.1f} g for "
+                        f"{b['width']:.2f} s; the vibration added ± {b['vib_amp']:.1f} g.")
+        rep.add("fastforces", "Every sample: the shocks and the forces", lead, body)
+
+        # ── the spectrogram ──────────────────────────────────
+        body = ""
+        if fig_spectrogram(fx, sub, fp("18_spectrogram.png")):
+            body += rep.figure(fp("18_spectrogram.png"),
+                               "Which frequencies, at which moment. Top: the first seconds, "
+                               "sharp in time. Bottom: the whole flight. The dashed lines: "
+                               "launch, apogee, parachute, landing.")
+        rows, keep = [], []
+        for x in a["phase_freq"]:
+            pk = " · ".join(f"{fz:.1f} Hz ({amp:.2f} g)" for fz, amp in x["peaks"]) or "—"
+            rows.append((x["label"], pk, num(x["main_hz"], 1, "Hz"),
+                         badge(x["match"], "found in both", "different")))
+            keep += [(f"{x['label']}: strongest frequencies, every sample", pk),
+                     (f"{x['label']}: strongest frequency, flight computer", num(x["main_hz"], 1, "Hz")),
+                     (f"{x['label']}: the same", "yes" if x["match"] else "no")]
+        rep.keep("Every sample: frequencies", keep)
+        body += table_k(rows, ("phase", "strongest frequencies, every sample (above 1 Hz)",
+                               "flight computer (FFT every second)", "result"), "tvvh")
+        explain = [
+            "A <b>spectrogram</b> is a row of short FFTs, one after the other. Left to right "
+            "is the time, bottom to top the frequency, the colour is the strength.",
+            "A short FFT is <b>sharp in time</b> but coarse in frequency (128 samples: 3.3 Hz "
+            "per step). A long FFT is the other way round (512 samples: 0.8 Hz per step, "
+            "1.2 s). You cannot have both.",
+            "The table checks the flight computer: its FFT of every second must find the same "
+            "frequency as our own FFT of the fast file. <b>Different</b> does not have to be "
+            "wrong: a phase can have two strong frequencies, and a change of the load (the "
+            "start of the motor) looks like a slow frequency in a 1.2 s FFT.",
+            "Faster than 208 Hz cannot be seen here either: the fast file has the same 417 "
+            "samples per second (Nyquist)."]
+        body += f"<div class='cols'><div><h3>How to read it</h3>{bullets(explain)}</div><div></div></div>"
+        n_ok = sum(x["match"] for x in a["phase_freq"])
+        rep.add("fastvib", "Every sample: the vibration spectrogram",
+                f"Our own FFT of every sample and the FFT of the flight computer found the same "
+                f"frequency in <b>{n_ok} of the {len(a['phase_freq'])} phases</b>.", body)
+
+        ok_rate = 380 < a["fs"] < 460
+        quality += [
+            ("Fast acceleration file", f"{a['n']} samples · {a['fs']:.1f} per second", ok_rate),
+            ("…longest gap", f"{a['longest_gap'] * 1000:.1f} ms ({a['gaps']} gaps)", a["gaps"] == 0),
+            ("…starts before the launch", f"{-a['start']:.0f} s", a["start"] < -5),
+            ("…filled in (without the FIFO)", f"{a['filled'] * 100:.1f} %", a["filled"] < 0.05),
+            ("…broken lines left out", str(a["bad"]), a["bad"] <= 1)]
+        if "pad_g" in a:
+            quality.append(("Accelerometer on the pad", f"{a['pad_g']:.3f} g (must be 1.000 g)",
+                            abs(a["pad_g"] - 1) < 0.03))
+        meth += [("Fast acceleration file", f"versnelling_NNN.csv: every LSM6DSO sample "
+                                            f"({a['fs']:.0f} per second), from 25 s before the "
+                                            f"detected launch"),
+                 ("Load without the vibration", f"average over {LOAD_AVG_S:g} s of X, Y and Z"),
+                 ("Shock duration", "the time above half of the height of the shock"),
+                 ("Speed change", "area under the curve above 1 g, from 10 % of the height"),
+                 ("Spectrogram", "FFT of 128 samples every 8, and of 512 samples every 64, "
+                                 "Hann window, X, Y and Z together")]
+    elif h is not None:
+        fig_fast_altitude(fx, fx["r"], sub, fp("19_altitude_fast.png"))
+        body = rep.figure(fp("19_altitude_fast.png"),
+                          "The height and the vertical speed 20 times per second (blue), "
+                          "with the main file (orange, 1 per second).")
+        rep.add("fastforces", "Every sample: the altitude", f"Apogee {h['apogee']:.0f} m "
+                f"at {h['t_top']:.2f} s, measured 20 times per second.", body)
+    if h is not None:
+        keep = [("Apogee (20 per second)", f"{h['apogee']:.0f} m at {h['t_top']:.2f} s"),
+                ("Fastest climb (20 per second)", speed(h["climb_max"])),
+                ("Steady descent (20 per second)", speed(h["descent"]))]
+        rep.keep("Every sample: altitude", keep)
+        quality.append(("Fast altitude file", f"{h['n']} rows · {h['rate']:.1f} per second · "
+                                              f"longest gap {h['longest_gap']:.2f} s",
+                        18 < h["rate"] < 22 and h["longest_gap"] < 0.5))
+        meth.append(("Fast altitude file", "hoogte_NNN.csv: BMP390 and BNO055, 20 per second, "
+                                           "each at the middle of its measurement"))
+    return quality, find, meth
+
+
 # ═════════════════════════════════════════════════════════════
 #  THE REPORT (HTML)
 # ═════════════════════════════════════════════════════════════
@@ -1210,6 +1871,26 @@ def build(args, src):
     gps = gps_numbers(d, r)
     q = quality_numbers(d, rows_in_file, restarted)
     q["radio"] = is_radio
+    fx = None
+    if r is not None and not is_radio and not getattr(args, "no_fast", False):
+        pa, ph = fast_paths(src)
+        pa, ph = getattr(args, "acc", None) or pa, getattr(args, "alt", None) or ph
+        got = {}
+        for path, head, key in ((pa, FAST_ACC_HEAD, "acc"), (ph, FAST_ALT_HEAD, "alt")):
+            if os.path.isfile(path):
+                try:
+                    got[key] = load_fast(path, head)
+                    print(f"  fast file: {os.path.basename(path)} ({len(got[key][0])} rows)")
+                except (OSError, ValueError) as e:
+                    print(f"  fast file skipped: {path} ({e})")
+        if got:
+            fx = fast_numbers(d, r, got.get("acc"), got.get("alt"))
+            if fx is not None and fx["acc"] is None and fx["alt"] is None:
+                print("  the fast files do not hold this flight: left out")
+                fx = None
+        else:
+            print(f"  no fast files ({os.path.basename(pa)}, {os.path.basename(ph)}): "
+                  f"the report uses the main file only")
     radios = []
     for p in args.radio or []:
         try:
@@ -1441,6 +2122,9 @@ def build(args, src):
             lead += f" Different: {esc(', '.join(differ))}."
         rep.add("phases", "Research question 2: the flight phases in the vibrations", lead, body)
 
+    # ── 4c. every sample: the fast files ──────────────────────
+    fq, ffind, fmeth = fast_sections(rep, fx, fp, sub)
+
     # ── 5. research question: zones ───────────────────────────
     if r is not None and r["krachten"]:
         KA.fig_kracht_hoogte(r, sub, fp("10_force_height.png"))
@@ -1592,7 +2276,7 @@ def build(args, src):
     ] + ([] if is_radio else [
         ("Sensor limit 16 g reached", f"{q['clipped']} s", q["clipped"] == 0)]) + [
         ("Teensy restarted during the file", "yes" if q["restarted"] else "no", not q["restarted"]),
-    ]
+    ] + fq
     body = ("<div class='tbl'><table><thead><tr><th>check</th><th class='r'>result</th>"
             "<th class='r'>status</th></tr></thead><tbody>" +
             "".join(f"<tr><td>{esc(a)}</td><td class='v'>{esc(b)}</td><td class='v'>"
@@ -1643,6 +2327,7 @@ def build(args, src):
     if "distance" in gps:
         find.append(f"The CanSat landed {gps['distance']:.0f} m {compass(gps['bearing'])} of the "
                     f"launch site.")
+    find += ffind
     questions = [
         "Which phase loaded the CanSat the most, and why?",
         "Which zone of the can could be lighter? Which zone must be stronger?",
@@ -1681,7 +2366,7 @@ def build(args, src):
         ("Parachute opens", "the fastest fall in the first 20 s after the highest point"),
         ("Steady descent", "speed within 20 % of the median, no acceleration"),
         ("Landing", "the descent rate falls below 1 m/s"),
-    ]
+    ] + fmeth
     rep.add("methods", "Methods and settings",
             "How the numbers in this report were made.", table(meth, ("item", "value"), plain=True))
 
@@ -1766,6 +2451,9 @@ def main():
     p.add_argument("--sea-level", type=float, default=1013.25,
                    help="sea-level pressure of the day (hPa)")
     p.add_argument("--no-open", action="store_true", help="do not open the browser")
+    p.add_argument("--acc", help="the fast acceleration file (default: versnelling_NNN.csv)")
+    p.add_argument("--alt", help="the fast altitude file (default: hoogte_NNN.csv)")
+    p.add_argument("--no-fast", action="store_true", help="leave the fast files out")
     args = p.parse_args()
     src = args.csv
     if not src:
