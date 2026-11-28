@@ -22,11 +22,15 @@ struct Scenario {                       // the world; t = seconds since power-on
     virtual void gpsPos(double, double &lat, double &lon) { lat = 50.45831; lon = 6.22192; }
     virtual double bmpGlitchHpa(double) { return 0; }
     virtual double sdFlushUs(double) { return 4000; }
+    // one File.write(buf, n): how long it takes, and how many bytes it really writes
+    virtual double sdWriteUs(double, const std::string &, size_t n) { return 150 + n / 10.0; }
+    virtual size_t sdWriteOk(double, const std::string &, size_t n) { return n; }
     virtual ~Scenario() {}
 };
 
 struct Sim {
     uint64_t us = 0, end_us = 0;
+    uint64_t clock_offset_us = 0;       // the Teensy's clock = world time + this (to test the micros() wrap)
     Scenario *sc = nullptr;
     uint32_t wireClock = 100000;
     uint64_t i2c_us = 0;

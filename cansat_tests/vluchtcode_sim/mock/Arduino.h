@@ -11,8 +11,9 @@ typedef uint8_t byte;
 #define BUILTIN_SDCARD 254
 #define F(x) x
 
-inline unsigned long millis() { return (unsigned long)(uint32_t)(sim.us / 1000); }
-inline unsigned long micros() { return (unsigned long)(uint32_t)(sim.us); }
+#define DMAMEM
+inline unsigned long millis() { return (unsigned long)(uint32_t)((sim.us + sim.clock_offset_us) / 1000); }
+inline unsigned long micros() { return (unsigned long)(uint32_t)(sim.us + sim.clock_offset_us); }
 inline void delay(unsigned long ms) { sim.advance((uint64_t)ms * 1000); }
 inline void delayMicroseconds(unsigned long us) { sim.advance(us); }
 inline void pinMode(int, int) {}

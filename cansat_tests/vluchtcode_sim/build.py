@@ -24,7 +24,7 @@ def build(ino, name, fft_src):
     src = open(ino, encoding="utf-8").read()
     # the Arduino IDE adds the prototypes of all functions itself
     protos = []
-    for m in re.finditer(r"^(?:static\s+)?(?:void|bool|int|float|double|uint32_t|unsigned long)\s+\w+\s*\([^;{]*\)\s*\{",
+    for m in re.finditer(r"^(?:static\s+)?(?:void|bool|int|float|double|uint32_t|uint64_t|int16_t|File|unsigned long)\s+\w+\s*\([^;{]*\)\s*\{",
                          src, re.M):
         sig = m.group(0).rstrip("{").strip()
         if not re.match(r"void\s+(setup|loop)\b", sig):

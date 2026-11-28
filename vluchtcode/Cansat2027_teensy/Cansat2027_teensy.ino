@@ -72,6 +72,23 @@
  *     pas als de CanSat stil ligt. Na een valse start begint een echte
  *     lancering toch een nieuwe meting.
  *   - De FFT telt de trillingen van de drie assen samen.
+ *
+ * Versie 2026-11-28: snelle bestanden
+ *   Naast het hoofdbestand cansat27_NNN.csv (ongewijzigd: 1 regel per
+ *   seconde, 34 kolommen) komen tijdens de vlucht twee extra bestanden op de
+ *   SD-kaart, met hetzelfde nummer NNN:
+ *   - versnelling_NNN.csv: elke meting van de LSM6DSO (ongeveer 417 per
+ *     seconde): t_ms,ax_g,ay_g,az_g,filled
+ *       t_ms   = tijd in ms, dezelfde klok als "millis" in het hoofdbestand
+ *       ax..az = versnelling in g, MET de zwaartekracht (in rust: 1 g)
+ *       filled = 1 als de meting ingevuld werd (alleen zonder FIFO), anders 0
+ *   - hoogte_NNN.csv: 20 keer per seconde: t_ms,press_hPa,temp_C,alt_m,
+ *     heading,roll,pitch,lacc_x,lacc_y,lacc_z (BMP390 + BNO055)
+ *   Ze beginnen FAST_PRE_MS (25 s) VOOR de lancering werd herkend: de
+ *   Teensy houdt de laatste seconden altijd in zijn geheugen. Ze stoppen bij
+ *   het einde van de vlucht. Zonder lancering: geen snelle bestanden.
+ *   Gaat het schrijven mis, dan stoppen alleen de snelle bestanden; het
+ *   hoofdbestand loopt gewoon door.
  */
 
 // ============================================================
@@ -98,7 +115,7 @@
 // CONSTANTEN
 // ============================================================
 
-#define VERSIE              "2026-11-12"
+#define VERSIE              "2026-11-28"
 
 // LoRa instellingen
 #define LORA_FREQUENCY      868.0   // MHz - Europa
@@ -155,6 +172,15 @@
 #define FFT_ALL_AXES        1       // 1 = trillingen van X, Y en Z samen; 0 = alleen Z (zoals vroeger)
 #define LSM_MAX_FILL        40      // hoogstens zoveel gemiste metingen na elkaar invullen (~0,1 s)
 
+// Snelle bestanden (versnelling_NNN.csv en hoogte_NNN.csv), zie bovenaan
+#define FAST_LOG            1       // 1 = aan, 0 = uit (dan alleen het hoofdbestand, zoals vroeger)
+#define FAST_PRE_MS         25000   // zoveel ms VOOR de herkende lancering wordt ook bewaard
+#define FAST_ACC_QUEUE      16384   // geheugen voor versnellingen: ~39 s aan 417 per seconde
+#define FAST_ALT_QUEUE      1024    // geheugen voor hoogtes: ~51 s aan 20 per seconde
+#define FAST_LINES_PER_PASS 32      // hoogstens zoveel regels per lus-doorgang klaarmaken
+#define FAST_BUF_BYTES      4096    // regels eerst in het geheugen, dan in blokken naar de SD
+#define FAST_FLUSH_MS       2000    // snelle bestanden: elke 2 s bewaren
+
 // GPS
 #define GPS_FIX_MAX_AGE_S   3.0     // een fix ouder dan dit telt niet meer
 #define NO_FIX_LAT          50.457303   // "geen fix": Elsenborn (ook in serial_logger.py)
@@ -193,6 +219,41 @@ float fft_power[FFT_SAMPLES / 2];       // |X|² per frequentie, alle assen same
 File csvFile;
 bool sd_ok = false;                     // SD.begin() gelukt
 int sdBufferLines = 0;
+int file_num = -1;                      // het nummer NNN van cansat27_NNN.csv
+
+// ---- Snelle bestanden ----
+// De metingen gaan eerst in een wachtrij in het geheugen (RAM2 van de
+// Teensy: DMAMEM). Voor de lancering is dat een "ring": de oudste meting
+// valt eruit als hij vol is, zo zijn altijd de laatste ~39 s er. Na de
+// lancering schrijft de lus de wachtrij stukje per stukje naar de SD-kaart.
+struct AccSample {                      // 12 bytes
+    uint32_t t10;                       // tijd in 0,1 ms (dezelfde klok als millis)
+    int16_t x, y, z;                    // ruwe waarden van de sensor (x lsm_g_per_lsb = g)
+    uint8_t filled;                     // 1 = ingevuld (alleen zonder FIFO)
+};
+struct AltSample {                      // 44 bytes
+    uint32_t t10;
+    float p, temp, alt, heading, roll, pitch, lx, ly, lz;
+};
+DMAMEM AccSample accQ[FAST_ACC_QUEUE];
+DMAMEM AltSample altQ[FAST_ALT_QUEUE];
+uint32_t accHead = 0, accLen = 0;       // accHead = de oudste, accLen = hoeveel erin
+uint32_t altHead = 0, altLen = 0;
+bool fast_on = false;                   // de snelle bestanden worden geschreven
+File accFile, altFile;
+char accBuf[FAST_BUF_BYTES], altBuf[FAST_BUF_BYTES];
+uint32_t accBufLen = 0, altBufLen = 0;
+unsigned long lastFastFlushMs = 0;
+uint32_t fast_acc_written = 0, fast_alt_written = 0;  // voor de controleregel
+uint32_t fast_dropped = 0;              // metingen die niet in de wachtrij pasten
+bool diag_fast_error = false;
+// De tijd van elke FIFO-meting: meting k kwam op base_t + (k - base_k) / lsm_fs.
+// base_t wordt bij elke FIFO-beurt zacht bijgestuurd met de klok van de Teensy.
+uint32_t fifo_k = 0;                    // zoveel versnellingen uit de FIFO gelezen
+uint32_t fifo_base_k = 0;
+double fifo_base_t = 0;                 // in µs
+bool fifo_anchor = false;
+double bmp_start_us = 0;                // wanneer de vorige BMP390-meting startte
 
 // ============================================================
 // GLOBALE VARIABELEN
@@ -361,6 +422,14 @@ void setup() {
         Serial.println(lsm_fifo ? "# LSM6DSO: FIFO aan (de sensor bewaart zelf elke meting)"
                                 : "# LSM6DSO: zonder FIFO (de Teensy leest zelf, 416 keer per seconde)");
     }
+#if FAST_LOG
+    if (csvFile) {
+        char names[64];
+        snprintf(names, sizeof(names), "versnelling_%03d.csv en hoogte_%03d.csv", file_num, file_num);
+        Serial.print("# Snelle bestanden: vanaf de lancering, ");
+        Serial.println(names);
+    }
+#endif
 
     // Startbuzzer
     beep(3);
@@ -405,27 +474,8 @@ void loop() {
     }
 
     // --- LSM6DSO: 416 metingen per seconde + FFT buffer vullen ---
-    bool slot = !ok_lsm;        // zonder LSM6DSO is er altijd tijd voor de rest
     fft_ran = false;
-    if (ok_lsm && lsm_fifo) {
-        // De sensor bewaart zelf elke meting: wij halen ze om de 5 ms op.
-        if (micros() - lastFifoUs >= LSM_FIFO_SERVICE_US) {
-            lastFifoUs = micros();
-            serviceLsmFifo(now);
-        }
-        slot = true;
-    } else if (ok_lsm) {
-        // Zonder FIFO: zelf lezen op een vast rooster van 2404 µs. Komt de
-        // lus te laat (SD, zenden), dan worden de gemiste roosterpunten
-        // ingevuld: de tijd-as van de FFT blijft dus altijd juist.
-        uint32_t late = micros() - lastLsmUs;
-        if (late >= LSM_INTERVAL_US) {
-            uint32_t steps = late / LSM_INTERVAL_US;      // 1 = op tijd
-            lastLsmUs += steps * LSM_INTERVAL_US;         // vaste tijdbasis, geen drift
-            readLSM6DSO(steps - 1);
-            slot = true;
-        }
-    }
+    bool slot = serviceLsm(now);
 
     // --- De andere I2C-sensoren: hoogstens één korte taak, METEEN na een
     // LSM6DSO-meting. Zo is de bus weer vrij voor de volgende meting. ---
@@ -433,6 +483,10 @@ void loop() {
 
     // --- Audio RMS berekenen ---
     processAudio();
+
+    // --- Snelle bestanden: een stukje van de wachtrij naar de SD-kaart.
+    // Ook dit alleen METEEN na een LSM6DSO-meting (zonder FIFO telt dat). ---
+    if (slot && !fft_ran) serviceFastLog(now);
 
     // --- 1 Hz: GPS, vluchtstatus, LoRa verzenden + SD schrijven ---
     if (now - lastLogMs >= LORA_INTERVAL_MS) {
@@ -453,6 +507,32 @@ void loop() {
         printDiagnostics(now - lastDiagMs);
         lastDiagMs = now;
     }
+}
+
+// De LSM6DSO: met de FIFO om de 5 ms alle wachtende metingen ophalen, zonder
+// FIFO zelf lezen op het rooster van 416 Hz. Geeft true als de I2C-bus nu
+// vrij is voor een korte taak (slowJob).
+bool serviceLsm(unsigned long now) {
+    if (!ok_lsm) return true;           // zonder LSM6DSO is er altijd tijd voor de rest
+    if (lsm_fifo) {
+        // De sensor bewaart zelf elke meting: wij halen ze om de 5 ms op.
+        if (micros() - lastFifoUs >= LSM_FIFO_SERVICE_US) {
+            lastFifoUs = micros();
+            serviceLsmFifo(now);
+        }
+        return true;
+    }
+    // Zonder FIFO: zelf lezen op een vast rooster van 2404 µs. Komt de
+    // lus te laat (SD, zenden), dan worden de gemiste roosterpunten
+    // ingevuld: de tijd-as van de FFT blijft dus altijd juist.
+    uint32_t late = micros() - lastLsmUs;
+    if (late >= LSM_INTERVAL_US) {
+        uint32_t steps = late / LSM_INTERVAL_US;      // 1 = op tijd
+        lastLsmUs += steps * LSM_INTERVAL_US;         // vaste tijdbasis, geen drift
+        readLSM6DSO(steps - 1);
+        return true;
+    }
+    return false;
 }
 
 // Hoogstens één I2C-taak per LSM6DSO-meting: de BMP390 (~1 ms op 400 kHz) of
@@ -481,6 +561,10 @@ void slowJob(unsigned long now) {
 // (de vorige was vals), dan begint een nieuwe meting in een nieuw bestand.
 void loopLanded(unsigned long now) {
     digitalWrite(BUZZER_PIN, ((now - landedMs) % 10000UL) < 3000UL ? HIGH : LOW);
+    // De LSM6DSO blijft meten: komt er toch nog een lancering, dan staat ook
+    // het begin ervan in het nieuwe snelle bestand.
+    fft_ran = false;
+    serviceLsm(now);
     if (ok_bmp && now - lastBmpMs >= BMP_INTERVAL_MS) {
         lastBmpMs = now;
         readBMP390();
@@ -548,7 +632,8 @@ void startFlight(unsigned long now) {
         audioQueue.begin();
         acc_peak_g = 0;
         bnoStep = 0;
-        restartLSM6DSO();
+        // De LSM6DSO liep door in loopLanded(): niets opnieuw te starten,
+        // zo ontbreekt er ook geen enkele meting in het snelle bestand.
         lastSdFlushMs = now;
         lastDiagMs = now;
         Serial.println(">>> NIEUWE METING: de vorige vlucht was al afgesloten <<<");
@@ -556,6 +641,7 @@ void startFlight(unsigned long now) {
     isLaunched = true;
     launchTimer = now;
     Serial.println(">>> LANCERING GEDETECTEERD <<<");
+    startFastLog(now);
     // GEEN buzzer tijdens de vlucht: hij zit naast de SPH0645
     // en zou de audio_rms-meting vervuilen. De buzzer komt pas
     // na de landing (terugvindsignaal).
@@ -757,6 +843,7 @@ void restartLSM6DSO() {
     if (ok_lsm && lsm_fifo) {
         lsm_fifo = lsmFifoOn();
         fifo_consumed = 0;
+        fifo_anchor = false;
         fifo_rate_started = false;
         fifoLastSampleMs = millis();
         lastFifoUs = micros();
@@ -776,9 +863,11 @@ void serviceLsmFifo(unsigned long now) {
             // metingen. De buffer en de telling beginnen opnieuw.
             lsm_buf_index = 0;
             fifo_rate_started = false;
+            fifo_anchor = false;            // de tijd van de metingen opnieuw vastleggen
             diag_lsm_restarts++;
         }
         measureLsmRate(micros(), fifo_consumed + n);
+        fifoAnchor(n);
         if (n > LSM_FIFO_MAX_WORDS) n = LSM_FIFO_MAX_WORDS;
         for (uint16_t i = 0; i < n; i++) {
             float ax, ay, az;
@@ -788,6 +877,8 @@ void serviceLsmFifo(unsigned long now) {
             if (!isAccel) continue;
             float a = sqrtf(ax * ax + ay * ay + az * az);
             if (a > acc_peak_g) acc_peak_g = a;
+            queueAcc(fifo_base_t + (double)(fifo_k - fifo_base_k) * 1e6 / lsm_fs, ax, ay, az, 0);
+            fifo_k++;
             pushSample(ax, ay, az);
             diag_lsm_real++;
             fifoLastSampleMs = now;
@@ -805,6 +896,22 @@ void serviceLsmFifo(unsigned long now) {
     }
 }
 
+// De tijd van de FIFO-metingen. Er wachten nu n metingen; de nieuwste kwam
+// gemiddeld een halve meting geleden. Daaruit volgt een schatting van base_t;
+// die wordt zacht gevolgd, zodat de tijden gelijkmatig blijven (de sensor
+// meet op een vast ritme), maar niet weglopen van de klok van de Teensy.
+void fifoAnchor(uint16_t n) {
+    double nowUs = (double)clock64us();
+    double est = nowUs - ((double)(fifo_k + n - fifo_base_k) - 0.5) * 1e6 / lsm_fs;
+    if (!fifo_anchor) {
+        fifo_base_k = fifo_k;
+        fifo_base_t = nowUs - ((double)n - 0.5) * 1e6 / lsm_fs;
+        fifo_anchor = true;
+    } else {
+        fifo_base_t += 0.02 * (est - fifo_base_t);
+    }
+}
+
 // De echte meetsnelheid van de sensor: zoveel metingen gemaakt in zoveel
 // tijd (klok van de Teensy). Eerst over 2 s, daarna telkens over 10 s.
 void measureLsmRate(uint32_t nowUs, uint32_t made) {
@@ -817,7 +924,12 @@ void measureLsmRate(uint32_t nowUs, uint32_t made) {
     uint32_t dt = nowUs - fifo_rate_us0;
     if (dt >= fifo_rate_window_us) {
         float fs = (float)(made - fifo_rate_n0) * 1e6f / (float)dt;
-        if (fs > 0.9f * LSM_ODR_NOMINAL_HZ && fs < 1.1f * LSM_ODR_NOMINAL_HZ) lsm_fs = fs;
+        if (fs > 0.9f * LSM_ODR_NOMINAL_HZ && fs < 1.1f * LSM_ODR_NOMINAL_HZ) {
+            // de tijd van de metingen loopt door zonder sprong: nieuw ijkpunt
+            fifo_base_t += (double)(fifo_k - fifo_base_k) * 1e6 / lsm_fs;
+            fifo_base_k = fifo_k;
+            lsm_fs = fs;
+        }
         fifo_rate_us0 = nowUs;
         fifo_rate_n0 = made;
         fifo_rate_window_us = 10000000UL;
@@ -869,6 +981,7 @@ void openNewFile() {
     }
     csvFile = SD.open(fname, FILE_WRITE);
     if (csvFile) {
+        file_num = atoi(fname + 9);         // "cansat27_" is 9 tekens
         // CSV header schrijven
         csvFile.println(
             "millis,temp_C,press_hPa,alt_m,"
@@ -917,6 +1030,10 @@ void initFFT() {
 // een raket. Nu is een waarde hoogstens 50 ms oud, en het (lichtere) filter
 // volgt binnen ~0,1 s.
 void readBMP390() {
+    // performReading() geeft de meting die de VORIGE keer startte. Die meting
+    // duurde ~25 ms: haar midden ligt ~12 ms na die vorige start.
+    double t_meas = bmp_start_us + 12500.0;
+    bmp_start_us = (double)clock64us();
     if (!bmp.performReading()) { diag_bmp_bad++; return; }
     diag_bmp++;
     float t = bmp.temperature;
@@ -931,6 +1048,7 @@ void readBMP390() {
     // Zelfde formule als Adafruit (readAltitude zou een tweede meting starten)
     last_altitude = 44330.0f *
         (1.0f - powf(last_pressure / SEA_LEVEL_PRESSURE, 0.1903f));
+    if (bmp_valid) queueAlt(t_meas);    // de allereerste keer is de vorige start onbekend
     bmp_valid = true;
 }
 
@@ -1013,6 +1131,9 @@ void readLSM6DSO(uint32_t missed) {
     }
     missed += lsm_owed;
     lsm_owed = 0;
+    // De tijd van deze meting: de sensor gaf zijn laatste meting, gemiddeld
+    // een halve meting oud. (Zonder FIFO is die tijd tot ~1,2 ms onzeker.)
+    double tNow = (double)clock64us() - 0.5e6 / LSM_ODR_NOMINAL_HZ;
 
     // Grootste versnelling sinds de vorige logregel (in g)
     float a = sqrtf(ax * ax + ay * ay + az * az);
@@ -1026,13 +1147,16 @@ void readLSM6DSO(uint32_t missed) {
         } else {
             for (uint32_t k = 1; k <= missed; k++) {
                 float f = (float)k / (float)(missed + 1);
-                pushSample(lsm_prev_x + (ax - lsm_prev_x) * f,
-                           lsm_prev_y + (ay - lsm_prev_y) * f,
-                           lsm_prev_z + (az - lsm_prev_z) * f);
+                float fx = lsm_prev_x + (ax - lsm_prev_x) * f;
+                float fy = lsm_prev_y + (ay - lsm_prev_y) * f;
+                float fz = lsm_prev_z + (az - lsm_prev_z) * f;
+                queueAcc(tNow - (double)(missed + 1 - k) * LSM_INTERVAL_US, fx, fy, fz, 1);
+                pushSample(fx, fy, fz);
                 diag_lsm_filled++;
             }
         }
     }
+    queueAcc(tNow, ax, ay, az, 0);
     pushSample(ax, ay, az);
     diag_lsm_real++;
     lsm_prev_x = ax;
@@ -1314,9 +1438,222 @@ void printDiagnostics(unsigned long ms) {
         Serial.print("  LET OP: de FIFO viel uit, de Teensy leest nu zelf");
         diag_fifo_fallback = false;
     }
+#if FAST_LOG
+    if (fast_on) {
+        Serial.print("; snelle bestanden: ");
+        Serial.print(fast_acc_written);
+        Serial.print(" versnellingen en ");
+        Serial.print(fast_alt_written);
+        Serial.print(" hoogtes geschreven");
+    }
+    if (fast_dropped) {
+        Serial.print("  LET OP: ");
+        Serial.print(fast_dropped);
+        Serial.print(" snelle metingen niet bewaard (de SD-kaart was te traag)");
+    }
+    if (diag_fast_error) {
+        Serial.print("  LET OP: schrijffout, de snelle bestanden zijn gestopt");
+        diag_fast_error = false;
+    }
+    fast_acc_written = fast_alt_written = fast_dropped = 0;
+#endif
     Serial.println();
     diag_lsm_real = diag_lsm_filled = diag_lsm_restarts = 0;
     diag_lsm_errors = diag_bmp = diag_bmp_bad = 0;
+}
+
+// ============================================================
+// SNELLE BESTANDEN
+// ============================================================
+
+// Een klok in microseconden die niet terugspringt. micros() telt in 32 bits
+// en begint na ~71,6 minuten weer bij 0; de CanSat kan langer wachten.
+uint64_t clock64us() {
+    static uint32_t last = 0;
+    static uint64_t high = 0;
+    uint32_t u = micros();
+    if (u < last) high += 0x100000000ULL;
+    last = u;
+    return high + u;
+}
+
+int16_t toCounts(float g) {
+    float c = g / lsm_g_per_lsb;
+    if (c > 32767.0f) c = 32767.0f;
+    if (c < -32768.0f) c = -32768.0f;
+    return (int16_t)lroundf(c);
+}
+
+// Eén versnelling in de wachtrij. Voor de lancering: valt de oudste eruit
+// als hij vol is. Na de lancering: nooit iets overschrijven dat nog naar de
+// SD-kaart moet; past het niet, dan wordt het geteld (controleregel).
+void queueAcc(double t_us, float ax, float ay, float az, uint8_t filled) {
+#if FAST_LOG
+    if (accLen == FAST_ACC_QUEUE) {
+        if (fast_on) { fast_dropped++; return; }
+        accHead = (accHead + 1) % FAST_ACC_QUEUE;
+        accLen--;
+    }
+    AccSample &s = accQ[(accHead + accLen) % FAST_ACC_QUEUE];
+    s.t10 = (uint32_t)(t_us / 100.0);
+    s.x = toCounts(ax);
+    s.y = toCounts(ay);
+    s.z = toCounts(az);
+    s.filled = filled;
+    accLen++;
+#endif
+}
+
+// Eén rij van de BMP390 (met de laatste waarden van de BNO055) in de wachtrij.
+void queueAlt(double t_us) {
+#if FAST_LOG
+    if (altLen == FAST_ALT_QUEUE) {
+        if (fast_on) { fast_dropped++; return; }
+        altHead = (altHead + 1) % FAST_ALT_QUEUE;
+        altLen--;
+    }
+    AltSample &s = altQ[(altHead + altLen) % FAST_ALT_QUEUE];
+    s.t10 = (uint32_t)(t_us / 100.0);
+    s.p = last_pressure;
+    s.temp = last_temp;
+    s.alt = last_altitude;
+    s.heading = last_heading;
+    s.roll = last_roll;
+    s.pitch = last_pitch;
+    s.lx = last_lacc_x;
+    s.ly = last_lacc_y;
+    s.lz = last_lacc_z;
+    altLen++;
+#endif
+}
+
+// Een nieuw bestand "<naam>_NNN.csv", met de kopregel. Bestaat het al (een
+// oude kaart), dan "<naam>_NNN_2.csv", ...: niets wordt overschreven.
+File openFastFile(const char *name, const char *header) {
+    char fname[32];
+    for (int v = 1; v <= 9; v++) {
+        if (v == 1) snprintf(fname, sizeof(fname), "%s_%03d.csv", name, file_num);
+        else snprintf(fname, sizeof(fname), "%s_%03d_%d.csv", name, file_num, v);
+        if (SD.exists(fname)) continue;
+        File f = SD.open(fname, FILE_WRITE);
+        if (f) {
+            f.println(header);
+            Serial.print("Snel bestand: ");
+            Serial.println(fname);
+        }
+        return f;
+    }
+    return File();
+}
+
+// Bij de lancering: de bestanden openen, en alleen de laatste FAST_PRE_MS
+// van de wachtrij houden. De rest van het werk doet serviceFastLog().
+void startFastLog(unsigned long now) {
+#if FAST_LOG
+    if (!sd_ok || !csvFile || fast_on) return;
+    uint32_t from10 = now > FAST_PRE_MS ? (now - FAST_PRE_MS) * 10UL : 0;
+    while (accLen > 0 && accQ[accHead].t10 < from10) { accHead = (accHead + 1) % FAST_ACC_QUEUE; accLen--; }
+    while (altLen > 0 && altQ[altHead].t10 < from10) { altHead = (altHead + 1) % FAST_ALT_QUEUE; altLen--; }
+    if (ok_lsm) accFile = openFastFile("versnelling", "t_ms,ax_g,ay_g,az_g,filled");
+    if (ok_bmp) altFile = openFastFile("hoogte",
+        "t_ms,press_hPa,temp_C,alt_m,heading,roll,pitch,lacc_x,lacc_y,lacc_z");
+    accBufLen = altBufLen = 0;
+    fast_on = accFile || altFile;
+    lastFastFlushMs = now;
+#endif
+}
+
+void fastFail() {
+    diag_fast_error = true;
+    fast_on = false;
+    if (accFile) accFile.close();
+    if (altFile) altFile.close();
+    Serial.println("LET OP: schrijffout op de SD-kaart, de snelle bestanden zijn gestopt");
+}
+
+// Een blok uit het geheugen naar de SD-kaart. Lukt het niet helemaal: stop.
+void writeChunk(File &f, char *buf, uint32_t &len) {
+    if (len == 0) return;
+    size_t w = f ? f.write((const uint8_t *)buf, len) : len;
+    if (w != len) fastFail();
+    len = 0;
+}
+
+// Maak hoogstens 'lines' regels klaar uit de wachtrijen, en schrijf een vol
+// blok naar de SD-kaart. Geeft false als er niets meer wacht.
+bool fastWriteSome(int lines) {
+    bool more = false;
+    char line[128];
+    for (int i = 0; i < lines && accLen > 0; i++) {
+        AccSample &s = accQ[accHead];
+        int n = snprintf(line, sizeof(line), "%lu.%lu,%.4f,%.4f,%.4f,%u\r\n",
+                         (unsigned long)(s.t10 / 10), (unsigned long)(s.t10 % 10),
+                         s.x * lsm_g_per_lsb, s.y * lsm_g_per_lsb, s.z * lsm_g_per_lsb,
+                         (unsigned)s.filled);
+        accHead = (accHead + 1) % FAST_ACC_QUEUE;
+        accLen--;
+        if (!accFile) continue;
+        memcpy(accBuf + accBufLen, line, n);
+        accBufLen += n;
+        fast_acc_written++;
+        if (accBufLen > FAST_BUF_BYTES - sizeof(line)) writeChunk(accFile, accBuf, accBufLen);
+        if (!fast_on) return false;
+    }
+    for (int i = 0; i < lines / 8 + 1 && altLen > 0; i++) {
+        AltSample &s = altQ[altHead];
+        int n = snprintf(line, sizeof(line),
+                         "%lu.%lu,%.3f,%.2f,%.2f,%.2f,%.2f,%.2f,%.3f,%.3f,%.3f\r\n",
+                         (unsigned long)(s.t10 / 10), (unsigned long)(s.t10 % 10),
+                         s.p, s.temp, s.alt, s.heading, s.roll, s.pitch, s.lx, s.ly, s.lz);
+        altHead = (altHead + 1) % FAST_ALT_QUEUE;
+        altLen--;
+        if (!altFile) continue;
+        memcpy(altBuf + altBufLen, line, n);
+        altBufLen += n;
+        fast_alt_written++;
+        if (altBufLen > FAST_BUF_BYTES - sizeof(line)) writeChunk(altFile, altBuf, altBufLen);
+        if (!fast_on) return false;
+    }
+    more = accLen > 0 || altLen > 0;
+    return more;
+}
+
+// Elke lus-doorgang tijdens de vlucht: een stukje van de wachtrij weg, en
+// om de 2 s alles bewaren. Kort, zodat de lus nooit wacht.
+void serviceFastLog(unsigned long now) {
+#if FAST_LOG
+    if (!fast_on) return;
+    fastWriteSome(FAST_LINES_PER_PASS);
+    if (fast_on && now - lastFastFlushMs >= FAST_FLUSH_MS) {
+        lastFastFlushMs = now;
+        writeChunk(accFile, accBuf, accBufLen);
+        writeChunk(altFile, altBuf, altBufLen);
+        if (fast_on) {
+            if (accFile) accFile.flush();
+            if (altFile) altFile.flush();
+        }
+    }
+#endif
+}
+
+// Bij het einde van de vlucht: alles wat nog wacht wegschrijven, dan sluiten.
+void stopFastLog() {
+#if FAST_LOG
+    if (fast_on) {
+        while (fast_on && fastWriteSome(256)) {}
+        if (fast_on) {
+            writeChunk(accFile, accBuf, accBufLen);
+            writeChunk(altFile, altBuf, altBufLen);
+        }
+        if (fast_on) {
+            if (accFile) accFile.close();
+            if (altFile) altFile.close();
+            Serial.println("Snelle bestanden afgesloten.");
+        }
+    }
+    fast_on = false;
+    accLen = altLen = 0;                 // de volgende meting begint met een lege wachtrij
+#endif
 }
 
 // ============================================================
@@ -1327,6 +1664,9 @@ void landingProcedure(unsigned long now) {
     Serial.println("\n=======================");
     Serial.println("== Landingsprocedure ==");
     Serial.println("=======================\n");
+
+    // Eerst de snelle bestanden: de rest van de wachtrij wegschrijven
+    stopFastLog();
 
     // Laatste SD flush
     if (csvFile) {

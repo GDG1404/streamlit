@@ -27,6 +27,9 @@ struct World : Scenario {
     double glitch_period = 0, glitch_len = 0, glitch_hpa = 0, glitch_from = 40;
     double lift_at = 1e18, lift_m = 0, lift_s = 4;      // carried up (no flight)
     int stall_every = 0; long flushes = 0;
+    double wstall_period = 0, wstall_us = 0;   // a slow SD card: a long write now and then
+    double wfail_from = 1e18;                  // from then on, writes to versnelling_* fail
+    double last_wstall = 0;
     static constexpr double A_BOOST = 150.0, T_BOOST = 1.5;
     double h1() const { return 0.5 * A_BOOST * T_BOOST * T_BOOST; }
     double v1() const { return A_BOOST * T_BOOST; }
@@ -84,6 +87,13 @@ struct World : Scenario {
         if (glitch_period <= 0 || t < glitch_from) return 0;
         return fmod(t - glitch_from, glitch_period) < glitch_len ? glitch_hpa : 0;
     }
+    double sdWriteUs(double t, const std::string &, size_t n) override {
+        if (wstall_period > 0 && t - last_wstall > wstall_period) { last_wstall = t; return wstall_us; }
+        return 150 + n / 10.0;
+    }
+    size_t sdWriteOk(double t, const std::string &name, size_t n) override {
+        return (t >= wfail_from && name.rfind("versnelling", 0) == 0) ? n / 2 : n;
+    }
     double sdFlushUs(double) override {
         flushes++;
         return (stall_every && flushes % stall_every == 0) ? 60000 : 4000;
@@ -136,6 +146,15 @@ int main(int argc, char **argv) {
         if (name == "slowbus_nofifo") sim.lsm_fifo_fault = 1;
         w.tones.push_back({2, 37.0, 0.5, 8, 1e18});
         w.tones.push_back({0, 90.0, 0.2, 8, 1e18});
+    } else if (name == "fast_sdslow") {              // every 3 s one write of 250 ms
+        w.launches.push_back(90); w.wstall_period = 3; w.wstall_us = 250000;
+    } else if (name == "fast_sdfail") {              // the fast file fails during the descent
+        w.launches.push_back(90); w.wfail_from = 150;
+    } else if (name == "fast_wrap") {                // micros() starts again at 0 during the flight
+        w.launches.push_back(90);
+        sim.clock_offset_us = 4294967296ull - 120000000ull;
+    } else if (name == "fast_nofifo") {              // a flight without the FIFO (the Teensy reads itself)
+        w.launches.push_back(90); sim.lsm_fifo_fault = 1;
     } else if (name != "rest") {
         fprintf(stderr, "unknown scenario %s\n", name.c_str());
         return 2;
@@ -174,6 +193,7 @@ int main(int argc, char **argv) {
     fclose(fh);
     fh = fopen((out + "/stats.txt").c_str(), "w");
     fprintf(fh, "scenario=%s\nseconds=%.1f\nwire_clock=%u\n", name.c_str(), seconds, sim.wireClock);
+    fprintf(fh, "clock_offset_us=%llu\n", (unsigned long long)sim.clock_offset_us);
     fprintf(fh, "lsm_reads_per_s=%.1f\ni2c_share=%.3f\n", (reads_b - reads_a) / 10.0, (i2c_b - i2c_a) / 1e7);
     fprintf(fh, "bmp_reads=%ld\nbno_reads=%ld\npackets=%zu\nfiles=", sim.bmp_reads, sim.bno_reads, sim.packets.size());
     for (auto &n : sim.file_order)
