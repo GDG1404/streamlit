@@ -18,9 +18,13 @@ Topics of this episode:
 5. From the CanSat to the screen: the receiver and the logger.
 6. The dashboards: "show only what was measured".
 7. The safety nets in the dashboards: "what if ...?"
-8. How we test that the dashboards do not invent anything.
-9. Quick questions from the jury.
-10. The numbers to remember, and a word list.
+8. Every sample on the SD card, and the new flight report.
+9. How we test that the code and the dashboards do not invent anything.
+10. Quick questions from the jury.
+11. The numbers to remember, and a word list.
+
+This script describes the flight code of 28 November 2026 ("Vluchtcode
+versie 2026-11-28").
 
 Important: our CanSat has not flown yet. Some numbers come from a PRACTICE
 FLIGHT, a flight that we calculated with physics on the computer, or from
@@ -79,7 +83,9 @@ short. Every 5 milliseconds it fetches the new vibration measurements. Every
 50 milliseconds it reads the barometer. Every 100 milliseconds the BNO055.
 The microphone all the time. And once per second it does the big step: it
 reads the GPS, checks if there is a launch or a landing, writes one line on
-the SD card and sends one radio packet.
+the SD card and sends one radio packet. During the flight there is one more
+small step: every pass, it writes a small piece of its memory to two extra
+files on the SD card. More about that in part 8.
 
 ENGINEER: Why is "never wait" so important?
 
@@ -94,7 +100,8 @@ STUDENT: 34 values: the time in milliseconds since the start, the
 temperature, the pressure, the height, the GPS position and time, the
 gyroscope, the acceleration, the orientation, the vibration results, the
 sound level, the biggest shock of that second, and the drift of the GPS. The
-radio packet has 19 of those values.
+radio packet has 19 of those values. Since the newest version, the SD card
+also gets two fast files during the flight, with every single measurement.
 
 ENGINEER: Can a student change the code without breaking it?
 
@@ -108,7 +115,7 @@ PART 3. WHAT WE CHANGED COMPARED TO LAST YEAR
 
 ENGINEER: What did you change in last year's code?
 
-STUDENT: A lot. I will give the five most important changes.
+STUDENT: A lot. I will give the six most important changes.
 
 ENGINEER: Go ahead.
 
@@ -147,6 +154,14 @@ measurement, one second old, and its filter was very slow. In the simulation
 the old code said 887 metres for a flight to 955 metres, and 8 seconds too
 late. Now we read it 20 times per second, and it says 954 metres, on time.
 Episode 2 tells those stories in more detail.
+
+ENGINEER: You said six.
+
+STUDENT: Six, the newest one. Before, the SD card got one line per second.
+Of every second we kept only the biggest shock: how big, but not how long,
+and not its shape. Now the Teensy also writes every measurement of the
+vibration sensor, about 417 per second, and the height 20 times per second.
+Part 8 explains it.
 
 
 PART 4. THE SAFETY NETS IN THE FLIGHT CODE
@@ -231,17 +246,44 @@ means "no fix". The radio sends a fixed position that the ground station
 recognises as "no fix". Last year the old position stayed, and it looked
 like a good one.
 
+ENGINEER: What if the SD card is slow for a moment? That happens with SD
+cards.
+
+STUDENT: A card can sometimes take a quarter of a second to write. The
+vibration sensor keeps up to 512 measurements in its own memory, the FIFO:
+about 1.2 seconds. And the Teensy keeps the measurements for the fast files
+in a queue in its own memory, about 39 seconds long. So a slow card does not
+lose measurements. If the card stays slow for very long, the control line
+says how many fast measurements could not be saved.
+
+ENGINEER: And if the card really fails during the flight?
+
+STUDENT: Then only the two fast files stop, and the Serial Monitor says "LET
+OP: schrijffout", a write error. The main file and the radio go on. The most
+important data are never put at risk for the extra data.
+
+ENGINEER: What if the CanSat waits very long on the launch pad? Clocks in
+small computers have limits.
+
+STUDENT: Good point. The microsecond clock of the Teensy counts in 32 bits.
+After about 71.6 minutes it starts again at zero. A launch can be delayed
+that long. So for the fast files we use a 64-bit clock that keeps counting.
+We tested it in the simulation: a clock that starts again in the middle of
+the flight, and the times still go on correctly.
+
 ENGINEER: How do you see on the ground that the CanSat works well inside?
 
 STUDENT: Every 10 seconds the flight code prints a control line on the Serial
 Monitor. It says how many vibration measurements came in, and how many times
 the barometer was read. For example: "4170 measurements, 417 per second,
-barometer 200". If something is wrong, the line says "LET OP".
+barometer 200". If something is wrong, the line says "LET OP". After the
+launch it also says how many lines went to the fast files.
 
 ENGINEER: And how do you know which version runs on the CanSat?
 
-STUDENT: The first lines say "Vluchtcode versie" and the date. If that line
-is missing, an old version is on the Teensy.
+STUDENT: The first lines say "Vluchtcode versie" and the date: now
+2026-11-28. If that line is missing, an old version is on the Teensy. The
+newest version also prints a line about the fast files.
 
 
 PART 5. FROM THE CANSAT TO THE SCREEN
@@ -409,7 +451,85 @@ the new zero. At the launch, it takes the height of just before the climb. So
 the public sees zero on the launch pad.
 
 
-PART 8. HOW WE TEST THAT THE DASHBOARDS DO NOT INVENT ANYTHING
+PART 8. EVERY SAMPLE ON THE SD CARD, AND THE NEW FLIGHT REPORT
+
+ENGINEER: You said the SD card now gets every measurement. Why was one line
+per second not enough?
+
+STUDENT: A shock, like the parachute opening, can last only 30 milliseconds.
+In one line per second it is one number. We knew how big it was, but not how
+long it lasted. And for a force, the duration matters: a short knock and a
+long pull with the same peak are very different.
+
+ENGINEER: So what is on the card now?
+
+STUDENT: Next to the main file, for example cansat27_004, there are two files
+with the same number. "versnelling_004", Dutch for acceleration: every
+measurement of the vibration sensor, about 417 per second, with its own time,
+in X, Y and Z. And "hoogte_004", Dutch for height: the pressure, the
+temperature, the height and the orientation, 20 times per second.
+
+ENGINEER: From when to when?
+
+STUDENT: From 25 seconds before the launch was detected, until the end of
+the flight. The launch is only detected a few seconds after the start, when
+the CanSat is clearly higher. So the Teensy always keeps the last seconds in
+a ring buffer in its memory: when the memory is full, the oldest measurement
+falls out. At the launch, it writes the last 25 seconds first. So the start
+of the motor is in the file too. Without a launch there are no fast files.
+
+ENGINEER: What does each measurement get as its time? The sensor measures on
+its own clock.
+
+STUDENT: Exactly. The sensor measures about 1 percent faster than its data
+sheet says. The Teensy counts how many measurements really come in, and gives
+every measurement its own time on that real rhythm. In the simulation the
+parachute shock was in the file at the right moment, within 3 milliseconds.
+
+ENGINEER: And a false launch first, and the real launch later?
+
+STUDENT: After the false "landing", the vibration sensor keeps measuring. So
+when the real launch comes, the memory already holds the 25 seconds before
+it, and the new fast files have the same new number as the new main file.
+
+ENGINEER: Do the radio or the main file change?
+
+STUDENT: No. The main file still has one line per second with 34 values, and
+the radio still sends 19 values. Only the two extra files are new.
+
+ENGINEER: What do you do with all that data?
+
+STUDENT: The flight report finds the fast files next to the main file, and
+adds two new parts. The first part shows the shocks, measurement by
+measurement: how big, how long, and how much the speed changed. The speed
+change is the area under the curve. And the nice thing: the barometer gives
+the same speed change in another way, from the height. Two sensors, one
+answer. If they agree, we can trust both.
+
+ENGINEER: Give me numbers.
+
+STUDENT: From the practice flight, so calculated, not flown. After the motor
+the accelerometer says 130 metres per second, the barometer 128, and the
+true answer is 132. The motor pushed with 10.0 g without its vibration, and
+the vibration added plus or minus 1.3 g. The landing was beyond the sensor
+limit: the sensor shows 16 g. But from the barometer the report estimates
+about 45 g. The true value in the practice flight was 44 g.
+
+ENGINEER: And the second new part?
+
+STUDENT: A spectrogram: a row of short FFTs, one after the other. You see
+which vibration there was, at which moment. And the report checks the flight
+computer: our own FFT of every measurement must find the same frequency as
+the FFT of the Teensy. In the practice flight: 85, 140 and 2.5 hertz, the
+same in all three phases.
+
+ENGINEER: And if a team has no fast files? An old flight, for example?
+
+STUDENT: Then the report is exactly the same as before. We tested that: the
+same numbers, the same 15 figures, the same page.
+
+
+PART 9. HOW WE TEST THAT THE CODE AND THE DASHBOARDS DO NOT INVENT ANYTHING
 
 ENGINEER: Now the key question. How do you prove that the dashboards tell the
 truth?
@@ -462,7 +582,17 @@ ENGINEER: And the flight code? Can you test that without the CanSat?
 STUDENT: Yes. We compile it on a normal computer, with fake sensors that have
 a known truth. For example a vibration of 37 hertz and 0.5 g, a flight to 955
 metres, a GPS that loses its fix, a false launch, a broken sensor, no SD card.
-133 checks, all passed.
+For the fast files we added a slow SD card, an SD card that fails, a clock
+that starts again at zero, and a flight without the FIFO. Now 227 checks,
+all passed.
+
+ENGINEER: And the flight report with the fast files?
+
+STUDENT: 50 more checks. With the practice flight, where we know the truth,
+with broken files, for example a last line that was cut off by a write
+error, with files of another flight, and with the files that the real flight
+code wrote in the simulation. All 50 passed. And the code compiles for the
+real Teensy 4.1: we checked that in the Arduino program.
 
 ENGINEER: What is the limit of all those tests?
 
@@ -480,7 +610,7 @@ three laptops with the file on the SD card. They come from different paths:
 the radio and the card. If they agree, we can trust the data.
 
 
-PART 9. QUICK QUESTIONS FROM THE JURY
+PART 10. QUICK QUESTIONS FROM THE JURY
 
 ENGINEER: Some quick questions, like the jury will ask. Short answers. What
 happens if a sensor fails?
@@ -508,6 +638,15 @@ ENGINEER: You used an AI. Why should we trust the code?
 STUDENT: We do not trust it because it looks good. We test it with known
 answers, we read it, and we can explain every safety net.
 
+ENGINEER: One line per second is slow. Do you miss the shocks?
+
+STUDENT: Not anymore. During the flight the SD card gets every measurement,
+about 417 per second, from 25 seconds before the launch.
+
+ENGINEER: What if the SD card fails during the flight?
+
+STUDENT: Only the fast files stop. The main file and the radio go on.
+
 ENGINEER: What was the most dangerous bug you found?
 
 STUDENT: The slow sensor bus. The vibrations looked normal, but every
@@ -528,7 +667,14 @@ THE NUMBERS TO REMEMBER
 - Every 5 milliseconds: fetch the vibration measurements. Every 50 ms: the
   barometer. Every 100 ms: the BNO055. Every second: GPS, SD line, radio.
 - 34 values on the SD card, 19 values by radio, once per second.
-- Every 0.5 seconds: the SD file is saved.
+- Every 0.5 seconds: the main SD file is saved. Every 2 seconds: the fast
+  files.
+- 2 fast files during the flight: every vibration measurement (about 417 per
+  second) and the height (20 per second), from 25 seconds before the launch.
+- About 39 seconds of measurements in the memory queue; 1.2 seconds in the
+  FIFO of the sensor.
+- 71.6 minutes: then the 32-bit microsecond clock starts again; the fast files
+  use a 64-bit clock.
 - 5 tries for each sensor at the start; 3 long beeps if one fails.
 - 2 seconds: the most the radio may stay "busy".
 - 50 metres higher than 5 seconds earlier, 3 seconds in a row: a launch.
@@ -538,7 +684,11 @@ THE NUMBERS TO REMEMBER
 - Every 10 seconds: a control line on the Serial Monitor.
 - 3 seconds orange, 10 seconds red "NO SIGNAL": the dashboards.
 - About 180 automatic checks for the three dashboards (77, 66 and 41).
-- 133 checks for the flight code on the computer.
+- 227 checks for the flight code on the computer (it was 133 before the fast
+  files).
+- 50 checks for the flight report with the fast files.
+- Two sensors, one answer (practice flight): 130 and 128 m/s after the motor
+  (true: 132); landing about 45 g from the barometer (true: 44 g).
 - 13 test files: the old and the new screen 1 compared.
 - Old errors we found: a synthetic vibration graph, a GPS jump of 138
   kilometres, a Cd 10 percent too high, 37 hertz shown as 82 hertz (computer
@@ -566,10 +716,16 @@ WORDS WE USE
   fixed GPS position without a fix.
 - Regression test: you compare the old and the new version, to be sure you
   did not break something.
+- Ring buffer: a memory that keeps only the newest measurements; when it is
+  full, the oldest one falls out.
 - Safety net: a part of the program that catches a problem, so the mission
   goes on.
 - Serial Monitor: a window in the Arduino program that shows the messages of
   the Teensy over USB.
 - Setup: the part of the program that runs once, at the start.
 - Simulation: a fake world on the computer, with a known answer.
+- Spectrogram: a row of short FFTs, one after the other: which vibration, at
+  which moment.
+- Speed change: the area under the acceleration curve; it tells how much a
+  shock changed the speed.
 - Verification: proving that the software does what it should do.
