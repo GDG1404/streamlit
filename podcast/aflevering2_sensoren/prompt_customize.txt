@@ -1,0 +1,43 @@
+PROMPT VOOR NOTEBOOKLM - aflevering 2 "Our sensors, their weak points, and how we test them"
+
+Waar plakken: in NotebookLM, bij Audio Overview, klik op "Customize".
+Kies: formaat "Deep Dive", lengte "Default" of "Longer" (de bron is lang).
+Bron die erbij hoort: episode2_script.txt
+Mag erbij (achtergrond): episode1_briefing.txt van aflevering 1.
+
+Let op: NotebookLM leest een script niet woord voor woord voor. Het maakt er
+zelf een gesprek van. Het script geeft wel de inhoud, de rollen en de volgorde.
+
+Gebruik de LANGE versie. Past die niet in het vak? Gebruik dan de KORTE.
+
+============================================================
+LANGE VERSIE (1659 tekens)
+============================================================
+
+Make episode 2 of "Ready for the Engineers", a podcast for secondary school students (16 to 17 years old) in a CanSat team. This episode is called "Our sensors, their weak points, and how we test them".
+
+Roles: Host 1 is a space engineer from the jury: friendly and curious, but asks hard questions. Host 2 is a member of the CanSat team who knows the sensors, the tests and the dashboards, and answers clearly.
+
+Language: simple English, level B1. Short sentences. Explain every technical word the first time you use it (FFT, FIFO, I2C, aliasing, saturation, RSSI). Round the numbers. Speak slowly and clearly.
+
+Follow the conversation in the source "Episode 2" in this order:
+1. The sensors and how often they measure.
+2. The weak points of each sensor.
+3. The four problems the team found in its own flight code, and how they solved them.
+4. How they test: each part alone, on the table, outside, and on the computer.
+5. The ground station and the three dashboards.
+6. The research questions and what happens after the launch.
+7. Quick questions from the jury, with short answers.
+8. End with the numbers to remember.
+
+Rules:
+- Use only facts from the sources. Do not invent names, the school, the launch site, the date, how the can is built, or new test results.
+- Say where a number comes from: the practice flight, or the computer simulation of the flight code. The CanSat has not flown yet, and the new flight code has not been tested on the real CanSat yet.
+- Be honest about the limits and weak points. Show that finding a problem before the launch is a good thing.
+- Show how to give a good answer: first the short answer, then one number, then why.
+
+============================================================
+KORTE VERSIE (385 tekens)
+============================================================
+
+Episode 2 of "Ready for the Engineers": our sensors, their weak points, and how we test them. Host 1 is a jury space engineer who asks hard questions; host 2 is a CanSat team member. Simple English (B1), short sentences, explain each technical word. Follow the order of the source. Use only facts from the sources and say where each number comes from. End with the numbers to remember.

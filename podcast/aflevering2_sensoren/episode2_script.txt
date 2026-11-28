@@ -1,0 +1,545 @@
+READY FOR THE ENGINEERS
+Episode 2: Our sensors, their weak points, and how we test them
+Script for the podcast about our CanSat 2027 project
+
+This is a conversation between two people:
+- ENGINEER: a space engineer, a member of the jury. Friendly and curious, but
+  she or he asks hard questions, like a real jury.
+- STUDENT: a member of our CanSat team, who knows the sensors, the tests and
+  the dashboards.
+
+Topics of this episode:
+1. The sensors: what each sensor measures, and how often.
+2. The weak points of each sensor, and what we do about them.
+3. The problems we found in our own flight code, and how we solved them.
+4. How we test: from the table to the field, and with the computer.
+5. The ground station and the three dashboards.
+6. Our research questions, and what we will do after the launch.
+7. The numbers to remember.
+
+Important: our CanSat has not flown yet. Some numbers come from a PRACTICE
+FLIGHT: a full flight that we calculated with physics on the computer. Other
+numbers come from a COMPUTER SIMULATION of our flight code. We always say
+where a number comes from.
+
+The newest version of our flight code is from November 2026. It has passed all
+tests on the computer, but we still have to test it on the real CanSat.
+
+
+PART 1. WELCOME
+
+ENGINEER: Welcome back to "Ready for the Engineers". In the last episode we
+talked about your mission. Today I want to talk about the sensors. Every
+sensor has weak points. I want to know if you know them.
+
+STUDENT: That is a good question for us, because we learned a lot about the
+weak points this year. Some problems were in the sensors, and some were in
+our own code.
+
+ENGINEER: Let's start with the basics. What is inside your CanSat?
+
+STUDENT: The flight computer is a Teensy 4.1. That is a small and fast
+microcontroller. Around it we have five sensors, a radio and an SD card. Every
+second the Teensy writes one line with 34 values on the SD card. And every
+second it sends a radio packet with 19 values to the ground.
+
+ENGINEER: Why not send all 34 values?
+
+STUDENT: A longer packet takes longer to send. Our packet already takes about
+a quarter of a second. So we send the most important values. The SD card
+keeps everything. After the flight we use the SD card for the analysis.
+
+
+PART 2. THE SENSORS, ONE BY ONE
+
+ENGINEER: Let's go through them. First: the height. How do you know how high
+the CanSat is?
+
+STUDENT: With the BMP390. That is a barometer: it measures the air pressure.
+When you go up, the pressure goes down, about 12 pascal per metre near the
+ground. From the pressure we calculate the height. The BMP390 also measures
+the temperature. That is the main mission of every CanSat team: temperature
+and pressure.
+
+ENGINEER: How often do you measure the pressure?
+
+STUDENT: Now 20 times per second. In our old code it was only once per
+second, and that was a problem. I will come back to that.
+
+ENGINEER: Good. Next sensor?
+
+STUDENT: The LSM6DSO. That is an accelerometer: it measures the acceleration
+in three directions, X, Y and Z. It measures about 417 times per second. We
+use it for two things. First, the biggest shock in every second: we call it
+the peak g. Second, the vibrations: we make an FFT.
+
+ENGINEER: Explain the FFT for our listeners.
+
+STUDENT: FFT means Fast Fourier Transform. It is a calculation that finds
+which frequencies are in a vibration. For example: "the can shakes 85 times
+per second", that is 85 hertz. We take 512 measurements. That is about 1.2
+seconds. Then we calculate the FFT. We keep the strongest frequency, how
+strong it is in g, and the vibration in five frequency bands: from slow, 0 to
+10 hertz, to fast, 120 to 208 hertz.
+
+ENGINEER: And the third sensor?
+
+STUDENT: The BNO055. It knows how the can turns and tilts: the orientation.
+It has an accelerometer, a gyroscope and a magnetometer inside, and a small
+processor that combines them. We call that sensor fusion. It also gives the
+acceleration without gravity, and the direction of gravity.
+
+ENGINEER: Then the GPS.
+
+STUDENT: Yes, the GPS gives the position, once per second. From the position
+we know where the CanSat lands. The GPS also gives the speed over the ground.
+That tells us how fast the wind pushes the CanSat away.
+
+ENGINEER: And the microphone?
+
+STUDENT: A small digital microphone, the SPH0645. It measures how loud it is.
+We send one number per second: the sound level. And finally the radio: an
+RFM95W, a LoRa radio on 868 megahertz.
+
+
+PART 3. THE WEAK POINTS OF EACH SENSOR
+
+ENGINEER: Now the hard part. What are the weak points? Start with the
+barometer.
+
+STUDENT: The barometer has three weak points. First: the height depends on
+the weather. The air pressure at sea level changes every day. So on the
+launch day we type in the air pressure at sea level of that day. Our height
+above the launch site is good anyway, because we subtract the height of the
+start.
+
+ENGINEER: Second?
+
+STUDENT: The radio. In the radio packet the pressure has only one decimal:
+0.1 hectopascal. That is about 0.8 metres. So the live height jumps in small
+steps. The SD card has two decimals.
+
+ENGINEER: And the third?
+
+STUDENT: The temperature. The sensor sits inside the can. So it reacts slowly
+to the outside air. We say that honestly in our report.
+
+ENGINEER: The accelerometer. What can go wrong there?
+
+STUDENT: It measures up to 16 g. In our practice flight the landing gives
+more than 16 g. Then the sensor is full: we call that saturation. So we
+report "at least 16 g". We do not know the real value.
+
+ENGINEER: ESA asks that a CanSat survives 20 g. Is that a problem?
+
+STUDENT: No. The CanSat must survive 20 g. The sensor does not have to measure
+it. 16 g is the biggest range of this sensor.
+
+ENGINEER: And the FFT? Every measurement method has limits.
+
+STUDENT: Yes, four limits. First, the slowest vibration we can see is about
+0.8 hertz. One FFT looks at 1.2 seconds. A slower movement does not fit in it.
+Second, the step between two frequencies is 0.81 hertz: 416 divided by 512.
+Third, the fastest vibration is 208 hertz, half of 416. A faster vibration
+shows up at a wrong, mirrored frequency. In one of our lab tests, 230 hertz
+looked like 186 hertz. We call that aliasing. Fourth, a short shock is spread
+over the 1.2 seconds of the FFT. That is why we also keep the peak g of every
+second.
+
+ENGINEER: The BNO055. It has a magnetometer, a compass. Do you use it?
+
+STUDENT: No. In the rocket the compass is disturbed by metal, by the battery
+and by the buzzer. So we use a mode without the compass. The weak point:
+the heading is not north. Zero degrees is simply the direction at the start.
+For the direction of the wind we use the GPS.
+
+ENGINEER: Anything else about the BNO055?
+
+STUDENT: Yes. Its acceleration goes up to about 4 g in this mode. And that is
+the acceleration in our radio packet, because the peak g of the LSM6DSO is
+not in the packet. So the live dashboard shows smaller forces than the real
+ones. The dashboard says that on the screen: "real peaks: SD card".
+
+ENGINEER: Good that the screen says it. The GPS?
+
+STUDENT: The GPS needs a clear view of the sky. Inside a building it often
+finds nothing. The first fix can take a few minutes. A fix means: the GPS
+knows its position. Without a fix, our CanSat sends a fixed, fake position.
+The ground station knows that position, so it knows: no fix at this moment.
+
+ENGINEER: And the microphone?
+
+STUDENT: The buzzer sits right next to the microphone. If the buzzer beeps,
+we only measure the buzzer. So the buzzer is silent during the flight. It
+starts six minutes after the launch, to help us find the CanSat.
+
+ENGINEER: The radio?
+
+STUDENT: In Europe we may send with at most 25 milliwatt on 868 megahertz.
+So the range is limited. Packets can get lost, for example when the CanSat is
+behind a tree or a building, or far away. And there is a rule about the
+sending time: at most 1 percent of the time. We send much more than that, so
+our teacher asks the organisers which frequency and sending time we may use.
+
+
+PART 4. THE PROBLEMS IN OUR OWN CODE
+
+ENGINEER: You said some problems were in your own code. Tell me.
+
+STUDENT: In November we checked our whole flight code again, line by line,
+and we compared it with the code of the libraries. A library is code from
+the makers of a sensor. We found four problems. The worst one was about the
+vibrations.
+
+ENGINEER: Go on.
+
+STUDENT: The sensors talk to the Teensy over a bus with two wires. It is
+called I2C. We set that bus to 400 kilohertz, fast. But when the barometer and
+the BNO055 start, their libraries set the bus back to 100 kilohertz, slow. We
+did not know that. On the slow bus, one measurement of the LSM6DSO took longer
+than the time between two measurements.
+
+ENGINEER: So you measured less often than you thought.
+
+STUDENT: Yes. About 180 times per second instead of 416, in our computer
+simulation. But the FFT still thought: 416 per second. So every frequency
+came out about twice too high. In the simulation a vibration of 37 hertz came
+out as 82 hertz.
+
+ENGINEER: That is a big error. How did you fix it?
+
+STUDENT: Three things. First, we set the fast speed AFTER all sensors have
+started, and we check that every sensor still answers. Second, the LSM6DSO
+now keeps every measurement in its own memory. That memory is called a FIFO:
+first in, first out. The Teensy fetches the measurements every 5
+milliseconds. So no measurement is lost, also when the Teensy is busy with the
+SD card. Third, the sensor has its own clock, and that clock is never exactly
+right. So the Teensy counts how many measurements really come in, and uses
+that number in the FFT.
+
+ENGINEER: And the result?
+
+STUDENT: In the simulation: 37 hertz is now 37.0 hertz, and 0.5 g is 0.50 g.
+We tested ten frequencies from 5 to 195 hertz. All of them were right.
+
+ENGINEER: The other problems?
+
+STUDENT: The second one was the barometer. The library starts a new
+measurement and reads the result straight away. So you always get the
+PREVIOUS measurement. With one reading per second, every height was one
+second old. And the sensor's own filter worked on one value per second. So it
+was very slow. In the simulation our CanSat reached 955 metres, but the old
+code said 887 metres, and 8 seconds too late.
+
+ENGINEER: And now?
+
+STUDENT: Now we read the barometer 20 times per second, with a lighter filter.
+In the simulation the highest point is now 954 metres, at the right moment.
+
+ENGINEER: Number three?
+
+STUDENT: The GPS. When the GPS lost its fix, the old code kept the last
+position, and it looked like a good, fresh position. Now the code checks that
+the fix is fresh. Without a fix, the SD card writes the time as 00:00:00, and
+the radio sends the "no fix" position. Then screen 2 shows the last real
+position in orange, and how old it is.
+
+ENGINEER: And the last one?
+
+STUDENT: The launch detection. The CanSat starts the flight when it is 50
+metres higher than 5 seconds earlier. In the old code, one wrong pressure
+reading was enough. Then after six minutes everything stopped: no more data,
+no more radio. If that happens on the ground, you have no flight data at all.
+Now it must be true three seconds in a row. And the flight only ends when the
+CanSat lies still. And if a real launch comes after a false one, the CanSat
+starts a new file.
+
+ENGINEER: I like that you found these problems before the launch. But how do
+you know the new code is right?
+
+STUDENT: That is the next part: testing.
+
+
+PART 5. HOW WE TEST
+
+ENGINEER: How do you test a CanSat before it flies?
+
+STUDENT: In five steps. One: each part alone. Two: everything together on a
+breadboard, on the table. Three: outside, a radio test at 100 metres. Four: a
+drop test. Five: the launch.
+
+ENGINEER: What is a test for one part?
+
+STUDENT: For each sensor we have a small test program. For example, for the
+barometer: we lift the CanSat one metre. The pressure must go down about 0.12
+hectopascal, and the height must go up about one metre. Or we walk up the
+stairs: about 3 metres per floor.
+
+ENGINEER: And for the vibrations? How do you test an FFT?
+
+STUDENT: With vibrations we know. We did six lab tests in class. For example,
+a phone that vibrates against the breadboard, a knock on the table, shaking
+by hand, and a slow swing like under a parachute. For each test we wrote down
+the pattern we expect. Quiet: all bands low. A shock: all bands at the same
+time. A swing: only the slowest band. A motor: a strong peak in a high band.
+
+ENGINEER: So you have a prediction for each phase of the flight.
+
+STUDENT: Yes. On the launch pad: quiet. During the climb: a fast vibration,
+like the motor. When the parachute opens: a shock. Under the parachute: only
+slow, about 1.5 to 3 hertz, the swing. At the landing: a shock. After the
+flight our report checks if every phase looked like our prediction.
+
+ENGINEER: How do you test with the new flight code?
+
+STUDENT: Our next test is with a known frequency. A tone generator app on a
+phone, for example 100 hertz, with the speaker against the breadboard. The
+dashboard must show "strongest 100 hertz". And the stairs, to see if the
+height follows straight away.
+
+ENGINEER: You also mentioned tests on the computer.
+
+STUDENT: Yes, three kinds. First, the practice flight. We calculated a full
+flight with physics. We know the right answer: the drag coefficient of the
+parachute, the Cd, is 0.50. Our analysis program found 0.50. So the method
+works.
+
+ENGINEER: Second?
+
+STUDENT: Second, we tested our flight code on a computer. We made fake
+sensors that behave like the real ones, with a known truth: a vibration of
+37 hertz, a flight to 955 metres, a GPS that loses its fix, a false launch,
+and more. There are 133 checks. The new code passes all of them. The old code
+failed exactly on the problems I told you about.
+
+ENGINEER: That is how the space industry works too: you test the software on
+the ground, in a simulation, before it flies. But what is the limit of that
+test?
+
+STUDENT: The fake sensors are only as good as our knowledge. They follow the
+datasheets and the library code, not real measurements. So the simulation
+does not replace a test on the real CanSat. We say that honestly.
+
+ENGINEER: And the third kind?
+
+STUDENT: The dashboards have their own automatic tests. They play test files
+and check what the screen shows. About 180 checks for the three dashboards.
+
+ENGINEER: Now the radio test. How do you test the range?
+
+STUDENT: We go outside with the breadboard and walk away: 10, 50 and 100
+metres. At each point we wait one minute. We write down the RSSI, the SNR and
+how many packets arrived. RSSI is how strong the signal is, in dBm. Minus 50
+is strong. Minus 120 is the limit: below that, the packets get lost. SNR is
+how far the signal is above the noise.
+
+ENGINEER: But 100 metres is not 1 kilometre.
+
+STUDENT: True. We use a rule of thumb: when the distance becomes ten times
+bigger, the signal becomes about 20 dB weaker. So we take the RSSI at 100
+metres and subtract 20 dB. That is about the signal at 1 kilometre, with a
+clear view.
+
+ENGINEER: Good. And the antenna on the CanSat?
+
+STUDENT: A straight wire of 8.2 centimetres. That is a quarter of the
+wavelength at 868 megahertz. It is light and simple.
+
+
+PART 6. THE GROUND STATION AND THE DASHBOARDS
+
+ENGINEER: Tell me about the ground station.
+
+STUDENT: On the competition day we use three receivers, each on its own
+laptop. A receiver is a Raspberry Pi Pico with the same radio. The three
+receivers all catch the same packets. If one misses a packet, another one may
+have it. So we have three copies of the flight, plus the SD card.
+
+ENGINEER: Why three laptops?
+
+STUDENT: Laptop 1 shows our two dashboards for the team. Laptop 2 runs the
+livestream on YouTube. Laptop 3 is a reserve: if laptop 1 fails, laptop 3
+takes over.
+
+ENGINEER: What does screen 1 show?
+
+STUDENT: Screen 1 is for the measurements. At the top: the height, the
+vertical speed, the temperature, the pressure, the vibration and the Cd of
+the parachute. Then a graph of the height. Under the parachute it shows the
+descent speed, with the ESA range of 8 to 11 metres per second. Green means
+OK.
+
+ENGINEER: And the vibrations?
+
+STUDENT: There is a strip with the vibrations of the whole flight. One row
+per frequency band, and above it the phases of the flight. The brighter the
+colour, the stronger the vibration. A shock looks like a thin line over all
+rows. So you see the whole story of the flight in one picture.
+
+ENGINEER: What happens when the data stop?
+
+STUDENT: After 3 seconds without data, a dot at the top turns orange. After 10
+seconds it turns red, and the screen says "NO SIGNAL" in big letters. Six
+minutes after the launch that is normal: the CanSat stops sending. Then the
+screen says that too.
+
+ENGINEER: Screen 2?
+
+STUDENT: Screen 2 is for the position and the forces. The flight path in 3D,
+coloured by height, or a map. The distance from the start and the direction.
+And a can in 3D that turns like the real CanSat. The can changes colour: green
+is a small load, red is the force at 20 g. The colour stays at the highest
+value, so after the flight you see which zones carried the most.
+
+ENGINEER: And after the landing?
+
+STUDENT: A green bar appears with the GPS position of the landing, for
+example "490 metres north-east of the start". Our team on the field types
+those two numbers into a map app on their phone and walks there.
+
+ENGINEER: And the livestream?
+
+STUDENT: That is a simple screen with big numbers for people at home: the
+height, the speed, the temperature and the pressure, a graph of the whole
+flight, and a mission clock: T plus the time since the launch. There is a box
+where we put the camera image in OBS, the streaming program.
+
+ENGINEER: What is the weak point of the livestream?
+
+STUDENT: The height starts at zero when the screen starts. If the CanSat is
+carried to the rocket, the height changes. So the livestream looks for a new
+zero when the CanSat stands still for about three minutes. And at the launch
+it takes the height of just before the climb.
+
+ENGINEER: Do you test the dashboards before the real day?
+
+STUDENT: Yes. We have a practice flight that comes in like real radio packets.
+We type "oefen", Dutch for "practice", in our start program, and all three
+laptops show a flight of three and a half minutes. We also replay saved
+files: with the space bar you pause, with R you play again.
+
+
+PART 7. THE RESEARCH QUESTIONS
+
+ENGINEER: Let's come back to the science. What is your research question?
+
+STUDENT: "What forces and vibrations does a CanSat feel during its flight,
+and which zones of the can carry the most load?"
+
+ENGINEER: How do the sensors answer that?
+
+STUDENT: The LSM6DSO gives the peak g of every second. With the mass we
+calculate the force: F equals m times n times g. Then a model calculates the
+force in each zone of the can. The FFT tells us the vibrations in each phase.
+The BNO055 tells us how the can hangs. The barometer gives the height and the
+speed, and with the temperature we calculate the air density for the Cd.
+
+ENGINEER: Do you have sub-questions?
+
+STUDENT: Yes, two. First: can we recognise each phase of the flight from the
+vibrations alone, without the height and without the GPS? Our flight report
+checks that. Second: does each phase look like our six lab tests predicted?
+
+ENGINEER: What happens after the launch?
+
+STUDENT: We copy the file from the SD card. Our program makes a flight report
+in English, with all the graphs and numbers. We compare the real flight with
+the practice flight. We check the ESA rules: a descent speed of 8 to 11
+metres per second, and 20 g. And we compare the three radio files with the SD
+card: how many packets got lost?
+
+ENGINEER: Last question. If you could add one sensor, which one?
+
+STUDENT: For a next CanSat we are thinking about a sensor that looks down
+at the ground, to measure how green the land is, like a real Earth
+observation satellite. But that is an idea for the future. First we fly this
+one.
+
+
+PART 8. QUICK QUESTIONS FROM THE JURY
+
+ENGINEER: Let me ask some quick questions, like the jury will. Short answers.
+Why 416 measurements per second?
+
+STUDENT: It is one of the fixed speeds of the sensor. It lets us see
+vibrations up to 208 hertz, half of 416.
+
+ENGINEER: What is the biggest weak point of your barometer?
+
+STUDENT: The height depends on the air pressure at sea level of the day. We
+type it in on the launch day.
+
+ENGINEER: Your vibration sensor stops at 16 g. What do you report then?
+
+STUDENT: "At least 16 g". We never write a number that we did not measure.
+
+ENGINEER: How do you know your FFT gives the right frequency?
+
+STUDENT: In the computer test, ten known frequencies came out right. On the
+real CanSat we will test with a known tone of 100 hertz.
+
+ENGINEER: What if the radio loses packets?
+
+STUDENT: The SD card keeps everything. And we have three receivers.
+
+ENGINEER: What if the GPS has no fix at the landing?
+
+STUDENT: Screen 2 shows the last real position, in orange, with its age. And
+after six minutes the buzzer helps us find the CanSat.
+
+ENGINEER: What was the most important thing you learned this year?
+
+STUDENT: Never trust a number because it looks good. Test with a known
+answer. Our vibrations looked fine, but they were twice too high.
+
+ENGINEER: That is a very good answer. Thank you.
+
+
+THE NUMBERS TO REMEMBER
+
+- 34 values per second on the SD card, 19 values per second by radio.
+- About 417 measurements per second: the vibration sensor (LSM6DSO), up to
+  16 g.
+- 512 measurements, about 1.2 seconds: one FFT. Frequencies from about 0.8 to
+  208 hertz, in steps of 0.81 hertz.
+- 20 times per second: the barometer (BMP390).
+- 0.1 hectopascal, about 0.8 metres: the resolution of the pressure in the
+  radio packet.
+- 37 hertz became 82 hertz: the error of the old code, in the computer
+  simulation. Now 37.0 hertz.
+- 955 metres became 887 metres: the height error of the old code, in the
+  computer simulation. Now 954 metres.
+- 133 checks: the computer test of the flight code.
+- 3 seconds orange, 10 seconds red: the warnings when no data come in.
+- 3 receivers, 3 laptops: the ground station on the competition day.
+- 8.2 centimetres: the antenna wire on the CanSat.
+- 25 milliwatt: the most we may send on 868 megahertz.
+- Minus 20 dB: from 100 metres to about 1 kilometre, with a clear view.
+- 8 to 11 metres per second: the ESA range for the descent. Practice flight:
+  8.5.
+
+
+WORDS WE USE
+
+- Accelerometer: a sensor that measures acceleration, in g.
+- Aliasing: a vibration faster than half the measuring rate shows up at a
+  wrong frequency.
+- Barometer: a sensor that measures the air pressure. We use it for the
+  height.
+- Datasheet: the document of the maker that describes a sensor.
+- FFT (Fast Fourier Transform): a calculation that finds the frequencies in
+  a vibration.
+- FIFO (first in, first out): a small memory in the sensor that keeps every
+  measurement until the Teensy fetches it.
+- Fix: the GPS knows its position.
+- Frequency: how many times per second something shakes, in hertz (Hz).
+- g: the acceleration of gravity, 9.81 m/s2.
+- I2C: a bus with two wires that connects the sensors to the Teensy.
+- Library: code from the makers of a sensor, that our code uses.
+- LoRa: a kind of radio that sends small messages over a long distance.
+- RSSI: how strong the radio signal is, in dBm. Minus 50 is strong, minus 120
+  is the limit.
+- Saturation: the sensor is full; the real value is higher than it can show.
+- Sensor fusion: a processor combines several sensors into one result.
+- SNR: how far the signal is above the noise, in dB.
+- Telemetry: the data that the CanSat sends to the ground by radio.

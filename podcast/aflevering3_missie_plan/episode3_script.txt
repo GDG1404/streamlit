@@ -1,0 +1,438 @@
+READY FOR THE ENGINEERS
+Episode 3: Our mission, our goals, and how we get there
+Script for the podcast about our CanSat 2027 project
+
+This is a conversation between two people:
+- ENGINEER: a space engineer, a member of the jury. Friendly and curious, but
+  she or he asks hard questions, like a real jury.
+- STUDENT: a member of our CanSat team, who knows the mission and the plan.
+
+Topics of this episode:
+1. What ESA asks from every CanSat.
+2. Our own mission: the research question and the sub-questions.
+3. Our goals: scientific, technical and for the public.
+4. How we do it: from the sensor to the result.
+5. The plan: what is done, and what comes next.
+6. The competition day: three teams, and who does what.
+7. Risks, and what we do if something goes wrong.
+8. When is our mission a success?
+9. The numbers to remember.
+
+Important: our CanSat has not flown yet. Some numbers come from a PRACTICE
+FLIGHT: a full flight that we calculated with physics on the computer. In that
+flight we know the right answers, so we use it to test our method. We always
+say when a number comes from the practice flight.
+
+
+PART 1. WHAT IS A CANSAT, AND WHAT DOES ESA ASK?
+
+ENGINEER: Welcome to "Ready for the Engineers". Today we talk about the big
+picture: your mission, your goals, and your plan. Let's start simple. What is
+a CanSat?
+
+STUDENT: A CanSat is a very small satellite, as big as a soft-drink can. Ours
+is 66 millimetres wide and 115 millimetres high. A rocket takes it up to about
+one kilometre. There it leaves the rocket and comes down under a parachute.
+During the flight it measures, and it sends its data to the ground by radio.
+
+ENGINEER: So it is a real satellite in miniature.
+
+STUDENT: Yes. It has the same parts: a computer, sensors, a radio, a battery,
+and a ground station on Earth. Only the size is different, and the height.
+
+ENGINEER: Who organises it?
+
+STUDENT: ESA, the European Space Agency, with partners in each country. ESA
+gives the rules. Every team has the same primary mission: measure the air
+temperature and the air pressure, and send the data to the ground at least
+once per second.
+
+ENGINEER: What other rules matter for your design?
+
+STUDENT: Three rules. The CanSat must survive an acceleration of 20 g. Under
+the parachute it must come down at 8 to 11 metres per second. And the mass
+must be between 300 and 350 grams. In our calculations we use 330 grams,
+with the parachute. We will weigh the real CanSat when it is built.
+
+ENGINEER: Why does the descent speed matter?
+
+STUDENT: Too fast, and the CanSat breaks at the landing. Too slow, and the
+wind takes it far away, and the flight lasts too long for the organisers.
+
+
+PART 2. OUR OWN MISSION
+
+ENGINEER: Every team also chooses its own secondary mission. What is yours?
+
+STUDENT: Our research question is: "What forces and vibrations does a CanSat
+feel during its flight, and which zones of the can carry the most load?"
+
+ENGINEER: Why did you choose that?
+
+STUDENT: Every real satellite must survive its launch. Before a launch,
+engineers put a satellite on a vibration table, a shaker, to test it. We want
+to measure what a real launch does to our can. Then we know where the can
+must be strong, and where we could save mass. In space, every gram costs
+money.
+
+ENGINEER: Do you have sub-questions?
+
+STUDENT: Yes, four.
+One: what is the biggest force at the launch, when the parachute opens, and
+at the landing?
+Two: which vibrations, which frequencies, are there in each phase of the
+flight?
+Three: can we recognise each phase of the flight from the vibrations alone,
+without the height and without the GPS?
+Four: how good is our parachute? We calculate its drag coefficient, the Cd.
+
+ENGINEER: Explain the drag coefficient.
+
+STUDENT: It is a number that says how well the parachute catches the air.
+Under the parachute the CanSat falls at a steady speed. Then the push of the
+air is exactly as big as the weight. From the speed, the mass, the size of
+the parachute and the air density we calculate the Cd.
+
+ENGINEER: And where does the air density come from?
+
+STUDENT: From our own pressure and temperature: the primary mission. So the
+primary mission helps our own research. We like that, because the two
+missions work together.
+
+ENGINEER: How did you come up with vibrations? It is not the most common
+choice.
+
+STUDENT: We started with a sensor test and an FFT: a calculation that finds
+which frequencies are in a vibration. We saw that every movement has its own
+pattern. A knock on the table, a vibrating phone, a slow swing: they all look
+different. So the question came: what does a real flight look like?
+
+
+PART 3. OUR GOALS
+
+ENGINEER: Let's talk about goals. What do you want to reach?
+
+STUDENT: We have three kinds of goals: scientific goals, technical goals, and
+goals for the public.
+
+ENGINEER: Start with the science.
+
+STUDENT: Our scientific goals:
+- Measure the temperature and the pressure during the whole flight, and the
+  height from the pressure.
+- Measure the biggest acceleration of every second, and calculate the forces
+  in the can.
+- Measure the vibrations in five frequency bands, and find the pattern of
+  each phase of the flight.
+- Calculate the Cd of the parachute, and check the ESA descent speed.
+- Compare the real flight with our predictions from the lab tests.
+
+ENGINEER: And the technical goals?
+
+STUDENT: Our technical goals:
+- A CanSat that measures and saves everything, also when one sensor fails.
+- No lost data: everything goes to the SD card, and the radio sends the most
+  important values live.
+- A ground station with three receivers, so we have three copies of the
+  flight.
+- Find the CanSat after the landing, with the GPS position and a buzzer.
+
+ENGINEER: And the public?
+
+STUDENT: We want people to follow the flight. So we have a livestream on
+YouTube, with a dashboard with big numbers and a camera. We also make this
+podcast, and a flight report in English after the flight.
+
+ENGINEER: Why is the public important to you?
+
+STUDENT: Space is for everybody. Family, friends and other students can see
+what we do. And if you have to explain something simply, you understand it
+better yourself.
+
+
+PART 4. HOW WE DO IT: FROM THE SENSOR TO THE RESULT
+
+ENGINEER: Now the "how". Walk me through your system.
+
+STUDENT: The flight computer is a Teensy 4.1. Around it:
+- the BMP390, for pressure and temperature, 20 times per second;
+- the LSM6DSO, for acceleration and vibrations, about 417 times per second;
+- the BNO055, for the orientation: how the can turns and tilts;
+- a GPS, for the position;
+- a small microphone, for the sound level;
+- a LoRa radio on 868 megahertz.
+
+ENGINEER: And what happens with all those measurements?
+
+STUDENT: Every second the Teensy writes one line with 34 values on the SD
+card. And it sends a radio packet with 19 values to the ground. On the
+ground, a receiver catches the packet: a Raspberry Pi Pico with the same
+radio. A laptop saves every packet in a file and shows the dashboards.
+
+ENGINEER: How do you get from accelerations to forces?
+
+STUDENT: With a model. The accelerometer measures how many g the can feels.
+The force is the mass times the number of g times 9.81. Then we look at
+where the force comes into the can. At the launch and at the landing it comes
+in at the bottom. When the parachute pulls, it comes in at the top. A slice of
+the can must carry all the mass on the other side. So the force is biggest
+near the place where it comes in.
+
+ENGINEER: A model is not a measurement. Do you say that?
+
+STUDENT: Yes, always. No sensor measures the force inside the can. Engineers
+work the same way: measure the acceleration, and calculate the force.
+
+ENGINEER: And the vibrations?
+
+STUDENT: The Teensy makes an FFT of 512 measurements, about 1.2 seconds. It
+gives the strongest frequency and the vibration in five bands, from 0 to 208
+hertz. After the flight we split the flight in phases: on the pad, the climb,
+the parachute opening, the descent, the landing. For each phase we look at
+the pattern.
+
+ENGINEER: Did you test that method?
+
+STUDENT: Yes, with a practice flight. We calculated a full flight with
+physics, with a known answer: the Cd is 0.50. Our analysis program found
+0.50. And the highest point was 955 metres, the descent speed 8.5 metres per
+second, the launch 11 g, and the landing at least 16 g.
+
+ENGINEER: Why "at least"?
+
+STUDENT: Our accelerometer measures up to 16 g. A harder shock is cut off.
+So we write "at least 16 g". We never write a number we did not measure.
+
+ENGINEER: What does the practice flight tell you about the forces?
+
+STUDENT: In the practice flight, the bottom of the can carries the most: at
+least 52 newton at the landing. The parachute attachment carries 13 newton
+when the parachute opens. The middle carries less. So the bottom and the
+attachment must be strong.
+
+
+PART 5. THE PLAN: WHAT IS DONE, AND WHAT COMES NEXT
+
+ENGINEER: Where are you now in the project?
+
+STUDENT: We work in five steps. One: test each part alone. Two: test
+everything together on a breadboard, on the table. Three: test outside, a
+radio test at 100 metres. Four: a drop test. Five: the launch.
+
+ENGINEER: What is already done?
+
+STUDENT: A lot of the software. A test program for all sensors. The full
+flight program. Three dashboards: two for the team and one for the
+livestream. A program that makes the practice flight. An analysis program
+for the forces and the parachute. And a program that makes a flight report
+in English. We also wrote manuals for each test, in Dutch.
+
+ENGINEER: And the hardware?
+
+STUDENT: We tested the sensors on a breadboard. We built a receiver with a
+Raspberry Pi Pico. Now we ordered a second set of parts. The plan: build the
+real CanSat in December, so we can start January with a finished can.
+
+ENGINEER: You also improved your flight code recently.
+
+STUDENT: Yes. We checked it again, line by line, and we found problems, for
+example a slow sensor bus that made the vibration frequencies about twice
+too high. We fixed them and tested the new code on the computer, with fake
+sensors that have a known answer: 133 checks, all passed. That is the topic
+of episode 2. The next step is to test the new code on the real CanSat.
+
+ENGINEER: How?
+
+STUDENT: With known answers. A vibration with a known frequency, from a
+tone generator app on a phone. The stairs, to see if the height follows. Then
+the radio test outside at 100 metres. Then the drop test. And a battery test
+of four hours, because on the competition day the CanSat may wait a long
+time in the rocket.
+
+ENGINEER: Do you have a practice for the competition day itself?
+
+STUDENT: Yes, a general rehearsal, a week before. We do the whole day: the
+three laptops, the CanSat on its battery, a test stream on YouTube, walking
+away to 100 metres, finding the CanSat with the GPS position, and reading the
+SD card.
+
+
+PART 6. THE COMPETITION DAY
+
+ENGINEER: How do you organise the day?
+
+STUDENT: The class works in three teams.
+Team CanSat prepares the CanSat, switches it on, listens to the beeps, and
+gives it to the organisers. Two members are the recovery team: they find the
+CanSat after the landing.
+Team Ground Station runs two laptops, writes down the times and the numbers,
+and phones the GPS position to the recovery team.
+Team Livestream runs the third laptop with the livestream, the camera and the
+presenter.
+
+ENGINEER: Three laptops and three receivers. Why so many?
+
+STUDENT: Each receiver catches the same packets. If one misses a packet,
+another one may have it. If a laptop fails, another one continues. And the SD
+card in the CanSat keeps everything. So we have four copies of the flight.
+
+ENGINEER: How does the CanSat know when it flies?
+
+STUDENT: It looks at the height. When it is 50 metres higher than 5 seconds
+earlier, three seconds in a row, that is a launch. Then the flight program
+counts six minutes. During the flight the buzzer is silent, because the
+microphone is measuring. Six minutes after the launch, when the CanSat lies
+still, it closes the file on the SD card and the buzzer starts: 3 seconds on,
+7 seconds off.
+
+ENGINEER: And how do you find it?
+
+STUDENT: After the landing, screen 2 shows a green bar with the GPS position,
+for example "490 metres north-east of the start". That is from the practice
+flight. The recovery team types the two numbers into a map app and walks
+there. Close to the CanSat they listen for the buzzer.
+
+
+PART 7. RISKS, AND WHAT WE DO IF SOMETHING GOES WRONG
+
+ENGINEER: Every mission has risks. What are yours?
+
+STUDENT: We made a list. The most important ones:
+- A sensor fails. The flight program checks every sensor at the start, with
+  beeps. If one fails, it keeps running with the others.
+- The radio loses packets. The SD card keeps everything, and we have three
+  receivers.
+- The GPS has no fix. The screen shows the last real position and how old it
+  is. And the buzzer helps.
+- A false launch, for example one wrong pressure reading. The launch must be
+  true three seconds in a row. And after a false start, a real launch begins
+  a new file.
+- The battery is empty. That is why we do the test of four hours.
+- The parachute does not open, or the CanSat lands hard. Then we still have
+  the data until the landing, on the radio files of the three laptops.
+
+ENGINEER: What is the risk you worry about most?
+
+STUDENT: The CanSat waiting a long time in the rocket, with the battery
+running low. And of course the parachute. We cannot test a real launch
+before the day itself.
+
+ENGINEER: What do you do if the weather is bad?
+
+STUDENT: That is the decision of the organisers. We keep the CanSat on and
+the laptops ready. The measurement may run for hours: the file grows only
+about one megabyte per hour.
+
+
+PART 8. WHEN IS OUR MISSION A SUCCESS?
+
+ENGINEER: How will you know that your mission is a success?
+
+STUDENT: We defined three levels.
+Level 1, the minimum: we receive the temperature and the pressure by radio,
+every second, during the flight. That is the primary mission.
+Level 2, the goal: we have the full file of the SD card, and we answer our
+research question: the forces, the vibrations of each phase, and the Cd of
+the parachute.
+Level 3, the extra: the livestream works, we find the CanSat quickly, and
+every phase of the flight looks the way our lab tests predicted.
+
+ENGINEER: And if a level fails?
+
+STUDENT: Then we explain why. A failure that you understand is also a
+result. Engineers learn a lot from failures.
+
+ENGINEER: What will you do after the flight?
+
+STUDENT: We copy the file from the SD card. Our program makes a flight report
+in English, with all graphs and numbers. We compare the real flight with the
+practice flight. We check the ESA rules. We compare the three radio files with
+the SD card. And then we prepare our presentation for the jury.
+
+ENGINEER: And after this competition?
+
+STUDENT: For a next CanSat we are thinking about Earth observation: a sensor
+that looks down and measures how green the land is, like a real satellite.
+But first we fly this one.
+
+
+PART 9. QUICK QUESTIONS FROM THE JURY
+
+ENGINEER: Some quick questions, like the jury will ask. Short answers. Your
+mission in one sentence?
+
+STUDENT: We measure the forces and vibrations our CanSat feels during the
+flight, and we find which zones of the can carry the most load.
+
+ENGINEER: Why is that useful?
+
+STUDENT: Every satellite must survive its launch. We find where the can must
+be strong, and where we could save mass.
+
+ENGINEER: How do the two missions work together?
+
+STUDENT: The pressure and the temperature give the air density. We need it
+for the Cd of the parachute.
+
+ENGINEER: How do you know your analysis works?
+
+STUDENT: In a practice flight with a known answer, Cd 0.50, we found 0.50.
+
+ENGINEER: What if you lose the radio?
+
+STUDENT: The SD card keeps all 34 values of every second.
+
+ENGINEER: What is your minimum success?
+
+STUDENT: The primary mission: temperature and pressure by radio, every
+second.
+
+ENGINEER: What is the next step in your plan?
+
+STUDENT: Build the real CanSat in December, and test the new flight code on
+it with known answers.
+
+ENGINEER: Thank you. Good luck with the launch!
+
+
+THE NUMBERS TO REMEMBER
+
+- 66 by 115 millimetres: the size of our can.
+- 330 grams: the mass in our calculations, with the parachute. ESA: 300 to
+  350 grams.
+- About 1 kilometre: the height of the launch.
+- 20 g: what a CanSat must survive.
+- 8 to 11 metres per second: the ESA range for the descent.
+- 1 line per second: 34 values on the SD card, 19 values by radio.
+- About 417 times per second: the vibration sensor. It measures up to 16 g.
+- 3 receivers and 3 laptops, plus the SD card: four copies of the flight.
+- 50 metres in 5 seconds, 3 seconds in a row: the launch detection.
+- 6 minutes after the launch: the file closes and the buzzer starts.
+- Practice flight: highest point 955 metres, descent 8.5 metres per second,
+  Cd 0.50, launch 11 g, landing at least 16 g, at least 52 newton on the
+  bottom.
+
+
+WORDS WE USE
+
+- Accelerometer: a sensor that measures acceleration, in g.
+- Cd (drag coefficient): a number that says how well the parachute catches
+  the air.
+- Air density: how many kilograms of air there are in one cubic metre.
+- Dashboard: a screen with live graphs and numbers.
+- Drop test: we drop the CanSat from a height to test the parachute and the
+  landing.
+- FFT (Fast Fourier Transform): a calculation that finds the frequencies in
+  a vibration.
+- g: the acceleration of gravity, 9.81 m/s2. "4 g" means four times your own
+  weight.
+- Ground station: the receivers and the laptops on the ground.
+- Livestream: a live broadcast on the internet, here on YouTube.
+- LoRa: a kind of radio that sends small messages over a long distance.
+- Model: a calculation that copies the real world, with formulas and measured
+  numbers.
+- Practice flight: a full flight that we calculated on the computer, with a
+  known answer, to test our analysis.
+- Primary mission: the mission that every team must do.
+- Secondary mission: the mission that the team chooses itself.
+- Telemetry: the data that the CanSat sends to the ground by radio.

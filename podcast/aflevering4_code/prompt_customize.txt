@@ -1,0 +1,45 @@
+PROMPT VOOR NOTEBOOKLM - aflevering 4 "Our code, its safety nets, and how we know it tells the truth"
+
+Waar plakken: in NotebookLM, bij Audio Overview, klik op "Customize".
+Kies: formaat "Deep Dive", lengte "Longer" (de bron is lang).
+Bron die erbij hoort: episode4_script.txt
+Mag erbij (achtergrond): episode2_script.txt (de sensoren en de fouten in de code).
+
+Let op: NotebookLM leest een script niet woord voor woord voor. Het maakt er
+zelf een gesprek van. Het script geeft wel de inhoud, de rollen en de volgorde.
+
+Gebruik de LANGE versie. Past die niet in het vak? Gebruik dan de KORTE.
+
+============================================================
+LANGE VERSIE (1950 tekens)
+============================================================
+
+Make episode 4 of "Ready for the Engineers", a podcast for secondary school students (16 to 17 years old) in a CanSat team. This episode is called "Our code, its safety nets, and how we know it tells the truth".
+
+Roles: Host 1 is a space engineer from the jury who writes software for satellites: friendly and curious, but asks hard questions. Host 2 is a member of the CanSat team who knows the flight code and the dashboards, and answers clearly.
+
+Language: simple English, level B1. Short sentences. Explain every technical word the first time you use it (setup and loop, library, I2C, FIFO, ring buffer, logger, placeholder, spectrogram, regression test). Round the numbers. Speak slowly and clearly.
+
+Follow the conversation in the source "Episode 4" in this order:
+1. Where the code comes from: last year's mission and an AI assistant, and why that means testing with known answers.
+2. How the flight code works: setup, a loop that never waits, one line and one packet per second.
+3. What changed compared to last year.
+4. The safety nets in the flight code, as "what if" questions.
+5. From the CanSat to the screen: receiver, logger, file.
+6. The dashboards show only what was measured, and the old errors that were found.
+7. The safety nets in the dashboards, as "what if" questions.
+8. New: every measurement on the SD card, and the flight report with "two sensors, one answer".
+9. How the team tests that the code and the dashboards do not invent anything.
+10. Quick questions from the jury, and the numbers to remember.
+
+Rules:
+- Use only facts from the sources. Do not invent names, the school, the launch site, the date, or new test results.
+- Say where a number comes from: the practice flight, the automatic tests, or the computer simulation. The CanSat has not flown yet.
+- Spend most time on the safety nets: what happens when something goes wrong.
+- Show how to give a good answer: first the short answer, then one number, then why.
+
+============================================================
+KORTE VERSIE (385 tekens)
+============================================================
+
+Episode 4 of "Ready for the Engineers": our code, its safety nets, and how we know it tells the truth. Host 1 is a jury software engineer who asks hard questions; host 2 is a CanSat team member. Simple English (B1), short sentences, explain each technical word. Follow the order of the source, focus on the "what if" safety nets and the new fast files. Use only facts from the sources.

@@ -1,0 +1,44 @@
+PROMPT VOOR NOTEBOOKLM - aflevering 3 "Our mission, our goals, and how we get there"
+
+Waar plakken: in NotebookLM, bij Audio Overview, klik op "Customize".
+Kies: formaat "Deep Dive", lengte "Default" of "Longer" (de bron is lang).
+Bron die erbij hoort: episode3_script.txt
+Mag erbij (achtergrond): episode1_briefing.txt en episode2_script.txt.
+
+Let op: NotebookLM leest een script niet woord voor woord voor. Het maakt er
+zelf een gesprek van. Het script geeft wel de inhoud, de rollen en de volgorde.
+
+Gebruik de LANGE versie. Past die niet in het vak? Gebruik dan de KORTE.
+
+============================================================
+LANGE VERSIE (1644 tekens)
+============================================================
+
+Make episode 3 of "Ready for the Engineers", a podcast for secondary school students (16 to 17 years old) in a CanSat team. This episode is called "Our mission, our goals, and how we get there".
+
+Roles: Host 1 is a space engineer from the jury: friendly and curious, but asks hard questions. Host 2 is a member of the CanSat team who knows the mission and the plan, and answers clearly.
+
+Language: simple English, level B1. Short sentences. Explain every technical word the first time you use it (g, FFT, drag coefficient, air density, telemetry). Round the numbers. Speak slowly and clearly.
+
+Follow the conversation in the source "Episode 3" in this order:
+1. What a CanSat is, and what ESA asks.
+2. The team's own mission: the research question and the four sub-questions.
+3. The goals: scientific, technical, and for the public.
+4. How they do it: from the sensor to the result, and the practice flight.
+5. The plan: what is done, and what comes next.
+6. The competition day: three teams and who does what.
+7. The risks and the backup plans.
+8. When the mission is a success: three levels.
+9. Quick questions from the jury, and the numbers to remember.
+
+Rules:
+- Use only facts from the sources. Do not invent names, the school, the launch site, the date, how the can is built, the parachute fabric, the battery or the budget.
+- Say clearly that the flight numbers come from a practice flight that was calculated on a computer, because the CanSat has not flown yet.
+- Be honest about the limits: the forces come from a model, and the sensor stops at 16 g.
+- Show how to give a good answer: first the short answer, then one number, then why.
+
+============================================================
+KORTE VERSIE (392 tekens)
+============================================================
+
+Episode 3 of "Ready for the Engineers": our mission, our goals, and how we get there. Host 1 is a jury space engineer who asks hard questions; host 2 is a CanSat team member. Simple English (B1), short sentences, explain each technical word. Follow the order of the source. Use only facts from the sources; say the flight numbers come from a practice flight. End with the numbers to remember.
