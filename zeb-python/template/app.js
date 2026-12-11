@@ -872,7 +872,7 @@ self.onmessage = function (e) {
       (oef.t === "voorspel" ? "Wat verschijnt er op het scherm als je dit programma uitvoert?" : "");
     houder.innerHTML = `
       <div class="sectie">
-        <div class="rij"><span class="soort">${esc(SOORT[oef.t])}</span>${oef.uitdaging ? '<span class="chip uitdaging">uitdaging</span>' : ""}${oef.boek ? (/^Examenstof/.test(oef.boek) ? `<span class="chip">${esc(oef.boek)}</span>` : `<span class="chip grijs">uit je cursus: ${esc(oef.boek)}</span>`) : ""}</div>
+        <div class="rij"><span class="soort">${esc(SOORT[oef.t])}</span>${oef.uitdaging ? '<span class="chip uitdaging">uitdaging</span>' : ""}${oef.boek ? (/^(Examenstof|Vorig examen|Proefexamen)/.test(oef.boek) ? `<span class="chip">${esc(oef.boek)}</span>` : `<span class="chip grijs">uit je cursus: ${esc(oef.boek)}</span>`) : ""}</div>
         ${vraag ? `<div class="tekst">${md(vraag)}</div>` : ""}
         ${bestandenHTML(oef.bestanden)}
         <div class="oef-lijf"></div>

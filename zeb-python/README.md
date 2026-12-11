@@ -36,7 +36,7 @@ Python 3** van Pieter Spronck, met dezelfde volgorde en dezelfde woorden
 | Beeldverwerking | Het examenskelet (`r_out`, `g_out`, `b_out`), kleuren, vlaggen, cirkels, diagonalen, assenkruis | labo 6, examen |
 | Theorie | Bits en bytes, hexadecimaal, ASCII/UTF-8, computer, audio, beeld, paswoorden, complexiteit, AI | hoorcolleges |
 | Oefenexamen | De twaalf theorievragen (deel A) van een vorig examen | examen |
-| later | Examentraining voor de programmeervragen en algoritmes | |
+| Proefexamen | Deel B (code lezen) en de twee algoritmes, zelfgemaakt in de stijl van het examen | examen |
 
 Per niveau: uitlegkaarten met voorbeelden en oefeningen van zes soorten
 (wat print dit, meerkeuze, wat doet dit programma, zoek de fout, vul aan,

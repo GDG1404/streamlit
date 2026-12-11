@@ -11,13 +11,13 @@ DELEN = [
      "app": "Oefen dit in de drie theorieniveaus en in \"Oefenexamen: theorie (deel A)\", met de twaalf vragen van een vorig examen."},
     {"punten": 4, "titel": "Programmeren in Python (gesloten vragen)",
      "uitleg": "Je krijgt code en moet zeggen wat het resultaat is. Alle data- en programmastructuren, scope en levensduur van variabelen, kopiëren van lists en dictionaries (copy, deepcopy).",
-     "app": "Oefen dit met \"Wat print dit?\" en \"Meerkeuze\" in elk niveau, en met de oefeningen met het label \"Examenstof\"."},
+     "app": "Oefen dit met \"Wat print dit?\" en \"Meerkeuze\" in elk niveau, met de oefeningen met het label \"Examenstof\", en met deel B van \"Proefexamen: programmeren en algoritmes\"."},
     {"punten": 5, "titel": "Algoritme 1",
      "uitleg": "Zelf een complexer algoritme ontwikkelen. Test je inzicht in data- en programmastructuren. Representatief: Apps of the Day en de labosessies.",
-     "app": "Oefen dit met \"Schrijf op papier\", vooral in de niveaus \"Labo ... op papier\"."},
+     "app": "Oefen dit met \"Schrijf op papier\", vooral in de niveaus \"Labo ... op papier\" en bij algoritme 1 van het proefexamen."},
     {"punten": 5, "titel": "Algoritme 2: beeldverwerking",
      "uitleg": "Een variant van het practicum beeldverwerking. Test je inzicht in beeldverwerking en matrices.",
-     "app": "Oefen dit in \"NumPy en matrices\" (labo 5) en \"Beeldverwerking\" (labo 6, met het skelet dat je op het examen krijgt)."},
+     "app": "Oefen dit in \"NumPy en matrices\" (labo 5) en \"Beeldverwerking\" (labo 6, met het skelet dat je op het examen krijgt), en bij algoritme 2 van het proefexamen."},
 ]
 
 AANTEKENING = ("Je krijgt de cheat sheet ook op het examen. Bestanden worden alleen getest via de theorie en "
@@ -40,5 +40,6 @@ NIVEAUS = {
     "labo4": (True, "Labo-opgaves zijn representatief voor de algoritmevraag (5 punten)."),
     "numpy": (True, "Matrices en NumPy zijn de basis voor de algoritmevraag over beeldverwerking (5 punten)."),
     "beeld": (True, "Algoritme 2 op het examen (5 punten) is een variant van labo 6. Je krijgt het skelet; jij schrijft de matrixbewerkingen. In de app is de afbeelding 180 × 120 in plaats van 900 × 600."),
+    "examen": (True, "Zelfgemaakte vragen in de stijl van het examen (geen echte examenvragen): deel B en de twee algoritmes. Maak ze op papier met alleen de cheat sheet, en kijk daarna na."),
     "examen-a": (True, "De twaalf theorievragen van een vorig examen. Theorie telt voor 4 punten. De vragen over beveiliging, softwareontwikkeling en de CE-markering stonden niet in het leerstofoverzicht: vraag na of de prof die onderwerpen behandeld heeft."),
 }

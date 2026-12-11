@@ -57,6 +57,7 @@ VOLGORDE = [
     ("theorie-systeem", "theorie_systeem"),
     ("theorie-rest", "theorie_rest"),
     ("examen-a", "examen_theorie"),
+    ("examen", "examen_training"),
 ]
 
 MAX_STAPPEN = 600
