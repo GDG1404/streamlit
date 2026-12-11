@@ -91,7 +91,7 @@ def aanvullen(vraag, code, antwoorden, uitleg, inputs=None, tip=None, **extra):
 
 
 def schrijf(vraag, oplossing, uitleg, tests=None, ptests=None, start=None,
-            tip=None, verboden=None, uitdaging=False, **extra):
+            tip=None, verboden=None, uitdaging=False, beeldtests=None, **extra):
     """'Schrijf op papier'.
     tests:  list van (python-expressie, verwachte waarde) voor functies.
     ptests: list van (invoer, verwachte uitvoer) voor programma's."""
@@ -101,6 +101,8 @@ def schrijf(vraag, oplossing, uitleg, tests=None, ptests=None, start=None,
         d["tests"] = [[e, repr(v)] for e, v in tests]
     if ptests:
         d["ptests"] = [[i, o] for i, o in ptests]
+    if beeldtests:
+        d["beeldtests"] = [list(i) for i in beeldtests]
     if start:
         d["start"] = c(start)
     if tip:
@@ -123,3 +125,43 @@ def kort(vraag, antwoorden, uitleg, code=None, tip=None, draai=True, **extra):
     if not draai:
         d["draai"] = False
     return _extra(d, **extra)
+
+
+# ---------------------------------------------------------------------------
+# Beeldverwerking: het skelet dat je op het examen krijgt (labo 6).
+# In de app is de afbeelding 180 x 120 (1/5 van 900 x 600), zodat de computer
+# snel kan controleren. Je code werkt voor elke grootte als je breedte en
+# hoogte gebruikt in plaats van vaste getallen.
+BREEDTE = 180
+HOOGTE = 120
+
+SKELET_BEGIN = """from PIL import Image
+import numpy as np
+
+breedte = {breedte}
+hoogte = {hoogte}
+
+r_out = np.zeros((hoogte, breedte))
+g_out = np.zeros((hoogte, breedte))
+b_out = np.zeros((hoogte, breedte))
+"""
+
+SKELET_EINDE = """r_image_out = Image.fromarray(np.uint8(r_out))
+g_image_out = Image.fromarray(np.uint8(g_out))
+b_image_out = Image.fromarray(np.uint8(b_out))
+output_im = Image.merge("RGB", (r_image_out, g_image_out, b_image_out))
+output_im.show()"""
+
+
+def skelet(code="# jouw code", breedte=BREEDTE, hoogte=HOOGTE):
+    """Het volledige examenskelet met `code` in het midden."""
+    return (SKELET_BEGIN.format(breedte=breedte, hoogte=hoogte) + "\n"
+            + c(code) + "\n\n" + SKELET_EINDE)
+
+
+def keuze_beeld(vraag, code, opties_code, juist, uitleg, **extra):
+    """Meerkeuze waarbij de opties afbeeldingen zijn. `opties_code` is per optie
+    de code (zonder skelet) die de afbeelding maakt; `code` is wat de leerling leest."""
+    d = keuze(vraag, [chr(65 + i) for i in range(len(opties_code))], juist, uitleg, code=code, draai=False, **extra)
+    d["optie_codes"] = [skelet(o) for o in opties_code]
+    return d

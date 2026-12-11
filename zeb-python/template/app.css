@@ -241,6 +241,8 @@ code, kbd, .mono { font-family: var(--f-code); }
   padding: 0 4px;
   white-space: nowrap;
 }
+/* Lange stukjes code mogen afbreken, anders wordt de pagina te breed op een gsm. */
+@media (max-width: 600px) { .tekst code, .inline-code { white-space: normal; overflow-wrap: anywhere; } }
 .tekst strong { font-weight: 800; }
 
 /* ---------------- Kaarten & knoppen ---------------- */
@@ -647,3 +649,47 @@ pre.uitvoer { margin: 0; }
 .examendeel .app-hulp { font-size: var(--t-s); color: var(--groen); }
 .niveau-kaart.extra { opacity: 0.75; }
 .kortveld { min-height: 0; max-width: 22rem; }
+
+/* ---------------- Afbeeldingen (beeldverwerking) ---------------- */
+.beeld { margin: 6px 0 0; display: inline-flex; flex-direction: column; gap: 4px; max-width: 100%; }
+.beeld img {
+  display: block;
+  width: 360px;
+  max-width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+  border: 1px solid var(--lijn);
+  border-radius: 4px;
+  background: #000;
+}
+.beeld figcaption { font-size: var(--t-xs); color: var(--inkt-zacht); }
+.beeld-rij { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
+.beeld-rij .beeld img { width: 240px; }
+.lijstje .beeld { display: flex; width: fit-content; }
+.lijstje .beeld img { width: 240px; }
+.opties.beelden { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.opties.beelden .optie { flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px; }
+.opties.beelden .optie .beeld { margin: 0; width: 100%; }
+.opties.beelden .optie .beeld img { width: 100%; }
+@media (max-width: 420px) { .opties.beelden { gap: 8px; } .opties.beelden .optie { padding: 8px; } }
+
+/* Skelet van het examen ingeklapt */
+.code.heeft-skelet { position: relative; }
+.code.heeft-skelet:not(.open) .r.sk { display: none; }
+.code.heeft-skelet.open .r.sk-plek { display: none; }
+.code .r.sk-plek { cursor: pointer; color: var(--inkt-flauw); font-style: italic; }
+.code .r.sk-plek:hover { background: var(--bic-zacht); }
+.code.heeft-skelet.open .r.sk { color: var(--inkt-zacht); }
+.sk-knop {
+  appearance: none;
+  font: inherit;
+  font-family: var(--f-tekst, inherit);
+  font-size: var(--t-xs);
+  color: var(--bic);
+  background: none;
+  border: 0;
+  padding: 2px 12px;
+  margin-top: 2px;
+  cursor: pointer;
+  text-decoration: underline;
+}

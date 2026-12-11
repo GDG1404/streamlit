@@ -48,12 +48,15 @@ VOLGORDE = [
     ("labo3", "labo3"),
     ("dictionaries", "dictionaries"),
     ("labo4", "labo4"),
+    ("numpy", "numpy_matrices"),
+    ("beeld", "beeld"),
     ("sets", "sets"),
     ("bestanden", "bestanden"),
     ("exceptions", "exceptions"),
     ("theorie-data", "theorie_data"),
     ("theorie-systeem", "theorie_systeem"),
     ("theorie-rest", "theorie_rest"),
+    ("examen-a", "examen_theorie"),
 ]
 
 MAX_STAPPEN = 600
@@ -63,6 +66,73 @@ FOUTEN: list[str] = []
 NEP_SRC = (HIER / "template" / "nepbestanden.py").read_text(encoding="utf-8")
 NEP: dict = {}
 exec(compile(NEP_SRC, "nepbestanden.py", "exec"), NEP)
+
+# NumPy en PIL: de echte versies voor de build, en onze eigen versie
+# (template/nepnumpy.py) die in de browser draait. Voor elke code met numpy of
+# PIL controleren we dat beide exact hetzelfde resultaat geven.
+import numpy as ECHT_NP  # noqa: E402
+import PIL  # noqa: E402
+import PIL.Image as ECHT_PIL_IMAGE  # noqa: E402
+
+NEPNP_SRC = (HIER / "template" / "nepnumpy.py").read_text(encoding="utf-8")
+NEPNP = types.ModuleType("numpy")
+exec(compile(NEPNP_SRC, "nepnumpy.py", "exec"), NEPNP.__dict__)
+NEPPIL = types.ModuleType("PIL")
+NEPPIL.Image = NEPNP.Image
+ECHT_GETOOND: list = []
+
+
+def _echt_toon(self, *args, **kwargs):
+    ECHT_GETOOND.append(self.copy())
+
+
+ECHT_PIL_IMAGE.Image.show = _echt_toon
+LAATSTE = {"beeld": None}
+
+
+def rle(pixels) -> list:
+    """Run-length: [aantal, r, g, b, aantal, r, g, b, ...] (zoals runner.py)."""
+    uit, vorige, n = [], None, 0
+    for p in pixels:
+        p = (int(p[0]), int(p[1]), int(p[2]))
+        if p == vorige:
+            n += 1
+        else:
+            if vorige is not None:
+                uit.extend([n, *vorige])
+            vorige, n = p, 1
+    if vorige is not None:
+        uit.extend([n, *vorige])
+    return uit
+
+
+def beeld_echt(g):
+    if ECHT_GETOOND:
+        b = ECHT_GETOOND[-1].convert("RGB")
+        pix = b.get_flattened_data() if hasattr(b, "get_flattened_data") else b.getdata()
+        return {"w": b.width, "h": b.height, "rle": rle(pix)}
+    kan = [g.get(k) for k in ("r_out", "g_out", "b_out")]
+    if all(isinstance(k, ECHT_NP.ndarray) and k.ndim == 2 for k in kan):
+        h, w = kan[0].shape
+        d = [k.astype(ECHT_NP.uint8).ravel().tolist() for k in kan]
+        return {"w": w, "h": h, "rle": rle(zip(*d))}
+    return None
+
+
+def beeld_nep(g):
+    if NEPNP.GETOOND:
+        b = NEPNP.GETOOND[-1]
+        return {"w": b.width, "h": b.height, "rle": rle(b.pixels())}
+    kan = [g.get(k) for k in ("r_out", "g_out", "b_out")]
+    if all(isinstance(k, NEPNP.ndarray) and k.ndim == 2 for k in kan):
+        h, w = kan[0].shape
+        d = [[int(v) % 256 for v in k._lijst_plat()] for k in kan]
+        return {"w": w, "h": h, "rle": rle(zip(*d))}
+    return None
+
+
+def gebruikt_np(code: str) -> bool:
+    return "numpy" in code or "PIL" in code
 
 
 # --------------------------------------------------------------------------- #
@@ -85,7 +155,7 @@ def is_zichtbaar(v) -> bool:
     )
 
 
-def run(code: str, inputs=(), trace=True, bestanden=None):
+def run(code: str, inputs=(), trace=True, bestanden=None, nep=False):
     """Voer code uit. Geeft (uitvoer, fout, stappen, globals) terug.
 
     stappen: lijst van {"l": regel die nu aan de beurt is, "fr": frames,
@@ -153,11 +223,19 @@ def run(code: str, inputs=(), trace=True, bestanden=None):
             momentopname(frame, "return", arg)
         return tracer
 
+    if "PIL" in code:
+        trace = False  # beeldcode heeft te veel stappen om te volgen
+    LAATSTE["beeld"] = None
     try:
         co = compile(code, "<zeb>", "exec")
     except SyntaxError as e:
         return "", [type(e).__name__, e.msg, e.lineno], [], g
 
+    bewaard = {k: sys.modules.get(k) for k in ("numpy", "PIL", "PIL.Image")}
+    if nep:
+        sys.modules["numpy"], sys.modules["PIL"], sys.modules["PIL.Image"] = NEPNP, NEPPIL, NEPNP.Image
+    ECHT_GETOOND.clear()
+    del NEPNP.GETOOND[:]
     fout = None
     oud = sys.gettrace()
     with contextlib.redirect_stdout(out):
@@ -175,6 +253,17 @@ def run(code: str, inputs=(), trace=True, bestanden=None):
             fout = [type(e).__name__, str(e), ln]
         finally:
             sys.settrace(oud)
+            for k, v in bewaard.items():
+                if v is None:
+                    sys.modules.pop(k, None)
+                else:
+                    sys.modules[k] = v
+    try:
+        LAATSTE["beeld"] = beeld_nep(g) if nep else beeld_echt(g)
+    except Exception as e:  # noqa: BLE001
+        LAATSTE["beeld"] = None
+        if fout is None:
+            fout = [type(e).__name__, str(e), None]
     if trace:
         stappen.append({"l": None, "fr": [{"f": "", "l": None, "v": globale_vars(g)}],
                         "o": len(out.getvalue()), "end": True})
@@ -211,14 +300,39 @@ def vingerafdruk(o: dict) -> str:
 # --------------------------------------------------------------------------- #
 # Inhoud verwerken
 # --------------------------------------------------------------------------- #
+def gewoon(x):
+    """NumPy-arrays (echt of nep) als gewone lists vergelijken."""
+    return x.tolist() if hasattr(x, "tolist") else x
+
+
+def run_gecontroleerd(waar: str, code: str, inputs=(), trace=True, bestanden=None):
+    """Voer code uit met de echte NumPy/PIL. Gebruikt ze numpy of PIL, dan ook
+    met onze eigen versie, en dan moeten uitvoer en afbeelding exact gelijk zijn.
+    Geeft (uitvoer, fout, stappen, globals, beeld) terug."""
+    uit, fout, stappen, g = run(code, inputs, trace=trace, bestanden=bestanden)
+    beeld = LAATSTE["beeld"]
+    if gebruikt_np(code):
+        uit2, fout2, _, _ = run(code, inputs, trace=False, bestanden=bestanden, nep=True)
+        beeld2 = LAATSTE["beeld"]
+        if norm(uit2) != norm(uit):
+            fout_melding(waar, f"eigen NumPy geeft andere uitvoer:\n  echt: {uit!r}\n  nep:  {uit2!r}")
+        if (fout is None) != (fout2 is None) or (fout and fout2 and fout[0] != fout2[0]):
+            fout_melding(waar, f"eigen NumPy geeft andere fout: echt {fout}, nep {fout2}")
+        if beeld != beeld2:
+            fout_melding(waar, "eigen NumPy/PIL geeft een andere afbeelding")
+    return uit, fout, stappen, g, beeld
+
+
 def verwerk_les(les: dict, waar: str):
     if "code" in les:
         bst = les.get("bestanden")
-        uit, fout, stappen, _ = run(les["code"], les.get("inputs", []), trace=True, bestanden=bst)
+        uit, fout, stappen, _, beeld = run_gecontroleerd(waar, les["code"], les.get("inputs", []), True, bst)
         if fout:
             fout_melding(waar, f"uitlegcode geeft fout {fout}")
         les["uitvoer"] = uit
         les["stappen"] = stappen
+        if beeld:
+            les["beeld"] = beeld
 
 
 def verwerk_oefening(oef: dict, waar: str):
@@ -226,7 +340,7 @@ def verwerk_oefening(oef: dict, waar: str):
     bst = oef.get("bestanden")
     inputs = oef.get("inputs", [])
     if t == "voorspel":
-        uit, fout, stappen, _ = run(oef["code"], inputs, bestanden=bst)
+        uit, fout, stappen, _, _ = run_gecontroleerd(waar, oef["code"], inputs, True, bst)
         if fout:
             fout_melding(waar, f"voorspel-code geeft fout {fout}")
         if not uit.strip():
@@ -238,22 +352,36 @@ def verwerk_oefening(oef: dict, waar: str):
         if not (0 <= oef["juist"] < len(oef["opties"])):
             fout_melding(waar, "juist-index buiten bereik")
         if "code" in oef and oef.get("draai", True):
-            uit, fout, stappen, _ = run(oef["code"], inputs, bestanden=bst)
+            uit, fout, stappen, _, beeld = run_gecontroleerd(waar, oef["code"], inputs, True, bst)
             oef["uitvoer"] = uit
             oef["stappen"] = stappen
+            if beeld:
+                oef["beeld"] = beeld
             if fout:
                 oef["fout"] = fout
             if oef.get("controleer_uitvoer"):
                 if norm(uit) != norm(oef["opties"][oef["juist"]]):
                     fout_melding(waar, f"juiste optie {oef['opties'][oef['juist']]!r} != uitvoer {uit!r}")
+        if "optie_codes" in oef:
+            # Meerkeuze met afbeeldingen: elke optie is een stukje code dat een beeld maakt.
+            beelden = []
+            for k, optie in enumerate(oef["optie_codes"]):
+                _, fout, _, _, beeld = run_gecontroleerd(f"{waar} optie {k + 1}", optie, [], False, None)
+                if fout or not beeld:
+                    fout_melding(waar, f"optie {k + 1} geeft geen afbeelding ({fout})")
+                beelden.append(beeld)
+            if len({json.dumps(b) for b in beelden}) != len(beelden):
+                fout_melding(waar, "twee opties geven dezelfde afbeelding")
+            oef["optie_beelden"] = beelden
+            del oef["optie_codes"]
 
     elif t == "fout":
-        uit, fout, stappen, _ = run(oef["code"], inputs, bestanden=bst)
+        uit, fout, stappen, _, _ = run_gecontroleerd(waar, oef["code"], inputs, True, bst)
         oef["uitvoer"] = uit
         oef["stappen"] = stappen
         if fout:
             oef["fout"] = fout
-        uit2, fout2, _, _ = run(oef["verbeterd"], inputs, trace=False, bestanden=bst)
+        uit2, fout2, _, _, _ = run_gecontroleerd(waar, oef["verbeterd"], inputs, False, bst)
         if fout2:
             fout_melding(waar, f"verbeterde code geeft fout {fout2}")
         if norm(uit2) == norm(uit) and not fout:
@@ -269,18 +397,20 @@ def verwerk_oefening(oef: dict, waar: str):
         code = oef["code"]
         for opties in oef["antwoorden"]:
             code = code.replace("___", opties[0], 1)
-        uit, fout, stappen, _ = run(code, inputs, bestanden=bst)
+        uit, fout, stappen, _, beeld = run_gecontroleerd(waar, code, inputs, True, bst)
         if fout:
             fout_melding(waar, f"ingevulde code geeft fout {fout}")
         oef["ingevuld"] = code
         oef["uitvoer"] = uit
         oef["stappen"] = stappen
+        if beeld:
+            oef["beeld"] = beeld
 
     elif t == "kort":
         if not oef["antwoorden"] or not all(str(a).strip() for a in oef["antwoorden"]):
             fout_melding(waar, "kort antwoord zonder aanvaarde antwoorden")
         if "code" in oef and oef.get("draai", True):
-            uit, fout, stappen, _ = run(oef["code"], inputs, bestanden=bst)
+            uit, fout, stappen, _, _ = run_gecontroleerd(waar, oef["code"], inputs, True, bst)
             if fout:
                 fout_melding(waar, f"code geeft fout {fout}")
             oef["uitvoer"] = uit
@@ -289,25 +419,36 @@ def verwerk_oefening(oef: dict, waar: str):
     elif t == "schrijf":
         sol = oef["oplossing"]
         if "tests" in oef:
-            _, fout, _, g = run(sol, [], trace=False, bestanden=bst)
-            if fout:
-                fout_melding(waar, f"oplossing geeft fout {fout}")
-            for expr, verwacht in oef["tests"]:
-                try:
-                    waarde = eval(expr, g)  # noqa: S307 - eigen inhoud
-                except Exception as e:  # noqa: BLE001
-                    fout_melding(waar, f"test {expr} geeft fout {e!r}")
+            for nep in (False, True) if gebruikt_np(sol) else (False,):
+                _, fout, _, g = run(sol, [], trace=False, bestanden=bst, nep=nep)
+                if fout:
+                    fout_melding(waar, f"oplossing geeft fout {fout} (nep={nep})")
                     continue
-                if waarde != eval(verwacht):  # noqa: S307
-                    fout_melding(waar, f"test {expr}: {waarde!r} != {verwacht}")
+                for expr, verwacht in oef["tests"]:
+                    try:
+                        waarde = gewoon(eval(expr, g))  # noqa: S307 - eigen inhoud
+                    except Exception as e:  # noqa: BLE001
+                        fout_melding(waar, f"test {expr} geeft fout {e!r} (nep={nep})")
+                        continue
+                    if waarde != eval(verwacht):  # noqa: S307
+                        fout_melding(waar, f"test {expr}: {waarde!r} != {verwacht} (nep={nep})")
         if "ptests" in oef:
             for invoer, verwacht in oef["ptests"]:
-                uit, fout, _, _ = run(sol, invoer, trace=False, bestanden=bst)
+                uit, fout, _, _, _ = run_gecontroleerd(waar, sol, invoer, False, bst)
                 if fout:
                     fout_melding(waar, f"oplossing met invoer {invoer} geeft fout {fout}")
                 if norm(uit) != norm(verwacht):
                     fout_melding(waar, f"invoer {invoer}: uitvoer {uit!r} != {verwacht!r}")
-        if "tests" not in oef and "ptests" not in oef:
+        if "beeldtests" in oef:
+            # Elke beeldtest is een lijst invoer; de verwachte afbeelding komt uit de modeloplossing.
+            verwacht = []
+            for invoer in oef["beeldtests"]:
+                _, fout, _, _, beeld = run_gecontroleerd(waar, sol, invoer, False, bst)
+                if fout or not beeld:
+                    fout_melding(waar, f"oplossing met invoer {invoer} geeft geen afbeelding ({fout})")
+                verwacht.append({"invoer": invoer, "beeld": beeld})
+            oef["beeldtests"] = verwacht
+        if "tests" not in oef and "ptests" not in oef and "beeldtests" not in oef:
             fout_melding(waar, "schrijfopdracht zonder tests")
         for v in oef.get("verboden", []):
             if gebruikt(sol, v):
@@ -384,12 +525,38 @@ def laad():
 # --------------------------------------------------------------------------- #
 # HTML samenstellen
 # --------------------------------------------------------------------------- #
+def pixels_uit_rle(b: dict) -> list:
+    uit = []
+    r = b["rle"]
+    for i in range(0, len(r), 4):
+        uit.extend([(r[i + 1], r[i + 2], r[i + 3])] * r[i])
+    return uit
+
+
+def compacteer(x):
+    """Afbeeldingen in de data zo klein mogelijk: rij per rij, of kolom per kolom
+    ("kol": 1) als dat korter is (zoals bij een kleurverloop van links naar rechts)."""
+    if isinstance(x, dict):
+        if set(x) == {"w", "h", "rle"}:
+            pix = pixels_uit_rle(x)
+            w, h = x["w"], x["h"]
+            kol = rle(pix[y * w + k] for k in range(w) for y in range(h))
+            if len(kol) < len(x["rle"]):
+                return {"w": w, "h": h, "rle": kol, "kol": 1}
+            return x
+        return {k: compacteer(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [compacteer(v) for v in x]
+    return x
+
+
 def bouw_html(data: dict) -> str:
     tpl = (HIER / "template" / "app.html").read_text(encoding="utf-8")
     css = (HIER / "template" / "app.css").read_text(encoding="utf-8")
     js = (HIER / "template" / "app.js").read_text(encoding="utf-8")
-    runner = NEP_SRC + "\n\n" + (HIER / "template" / "runner.py").read_text(encoding="utf-8")
-    data_json = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    runner = (NEP_SRC + "\n\nNEP_NP_SRC = " + repr(NEPNP_SRC) + "\n\n"
+              + (HIER / "template" / "runner.py").read_text(encoding="utf-8"))
+    data_json = json.dumps(compacteer(data), ensure_ascii=False, separators=(",", ":"))
     data_json = data_json.replace("</", "<\\/")
     runner_json = json.dumps(runner, ensure_ascii=False).replace("</", "<\\/")
     html = tpl.replace("/*__CSS__*/", css)

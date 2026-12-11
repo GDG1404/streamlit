@@ -31,7 +31,12 @@ Python 3** van Pieter Spronck, met dezelfde volgorde en dezelfde woorden
 | 12 | Sets | H14 |
 | 13 | Tekstbestanden: `open`, `read`, `readline`, `write`, `with` | H15–16 |
 | 14 | Exceptions: `try`, `except`, `else`, `finally`, `raise` | H17 |
-| later | Binaire bestanden en bits, objecten en klassen, iteratoren, extra modules, examentraining | H18–27 |
+| labo 1–4 | De labo-opgaves, aangepast om op papier te maken | labo's |
+| NumPy | Arrays, `np.zeros`, `shape`, `[r, k]`, slices, transponeren, spiegelen, roteren | labo 5 |
+| Beeldverwerking | Het examenskelet (`r_out`, `g_out`, `b_out`), kleuren, vlaggen, cirkels, diagonalen, assenkruis | labo 6, examen |
+| Theorie | Bits en bytes, hexadecimaal, ASCII/UTF-8, computer, audio, beeld, paswoorden, complexiteit, AI | hoorcolleges |
+| Oefenexamen | De twaalf theorievragen (deel A) van een vorig examen | examen |
+| later | Examentraining voor de programmeervragen en algoritmes | |
 
 Per niveau: uitlegkaarten met voorbeelden en oefeningen van zes soorten
 (wat print dit, meerkeuze, wat doet dit programma, zoek de fout, vul aan,
@@ -70,6 +75,14 @@ Oefeningen met tekstbestanden gebruiken bestanden die alleen in het geheugen
 bestaan (`template/nepbestanden.py`). Dezelfde code draait in de build en in
 de browser, zodat `open()`, `read()`, `readline()`, `write()` en `with` overal
 hetzelfde werken.
+
+Oefeningen met NumPy en afbeeldingen gebruiken in de browser een eigen, kleine
+versie van NumPy en `PIL.Image` (`template/nepnumpy.py`), want Brython heeft die
+niet. De build voert zulke code twee keer uit, met de echte NumPy/Pillow en met
+de eigen versie, en stopt als uitvoer, fout of afbeelding verschilt. In de app
+is een afbeelding 180 × 120 pixels (op het examen 900 × 600), zodat de browser
+snel genoeg is. De app vergelijkt de afbeelding van de leerling pixel per pixel
+met die van de modeloplossing.
 
 ## Voortgang
 

@@ -7,8 +7,8 @@ NIVEAUS: per niveau of het examenstof is, met een korte uitleg.
 DELEN = [
     {"punten": 2, "titel": "Opdracht in het labo", "uitleg": "Al gebeurd.", "app": ""},
     {"punten": 4, "titel": "Theorie (gesloten vragen)",
-     "uitleg": "Computersysteem, decimaal ↔ hexadecimaal, ASCII en UTF-8, audio sampling, bestanden, bits en bytes, beeldverwerking, paswoorden, complexiteit, AI en LLM's.",
-     "app": "Oefen dit in de drie theorieniveaus achteraan het leerpad."},
+     "uitleg": "Computersysteem (ook cache), decimaal ↔ binair ↔ hexadecimaal, ASCII en UTF-8, audio sampling, bestanden (ook pickle), bits en bytes, beeldverwerking, paswoorden en hashes, complexiteit, AI en LLM's. Een vorig examen vroeg ook begrippen over beveiliging (firewall, defense in depth), rollen in een softwareproject (software-architect) en de CE-markering.",
+     "app": "Oefen dit in de drie theorieniveaus en in \"Oefenexamen: theorie (deel A)\", met de twaalf vragen van een vorig examen."},
     {"punten": 4, "titel": "Programmeren in Python (gesloten vragen)",
      "uitleg": "Je krijgt code en moet zeggen wat het resultaat is. Alle data- en programmastructuren, scope en levensduur van variabelen, kopiëren van lists en dictionaries (copy, deepcopy).",
      "app": "Oefen dit met \"Wat print dit?\" en \"Meerkeuze\" in elk niveau, en met de oefeningen met het label \"Examenstof\"."},
@@ -17,7 +17,7 @@ DELEN = [
      "app": "Oefen dit met \"Schrijf op papier\", vooral in de niveaus \"Labo ... op papier\"."},
     {"punten": 5, "titel": "Algoritme 2: beeldverwerking",
      "uitleg": "Een variant van het practicum beeldverwerking. Test je inzicht in beeldverwerking en matrices.",
-     "app": "Komt nog: NumPy, matrices en beeldverwerking."},
+     "app": "Oefen dit in \"NumPy en matrices\" (labo 5) en \"Beeldverwerking\" (labo 6, met het skelet dat je op het examen krijgt)."},
 ]
 
 AANTEKENING = ("Je krijgt de cheat sheet ook op het examen. Bestanden worden alleen getest via de theorie en "
@@ -38,4 +38,7 @@ NIVEAUS = {
     "labo2": (True, "Labo-opgaves zijn representatief voor de algoritmevraag (5 punten)."),
     "labo3": (True, "Labo-opgaves zijn representatief voor de algoritmevraag (5 punten). De 2D-lists zijn een eerste stap naar matrices en beeldverwerking."),
     "labo4": (True, "Labo-opgaves zijn representatief voor de algoritmevraag (5 punten)."),
+    "numpy": (True, "Matrices en NumPy zijn de basis voor de algoritmevraag over beeldverwerking (5 punten)."),
+    "beeld": (True, "Algoritme 2 op het examen (5 punten) is een variant van labo 6. Je krijgt het skelet; jij schrijft de matrixbewerkingen. In de app is de afbeelding 180 × 120 in plaats van 900 × 600."),
+    "examen-a": (True, "De twaalf theorievragen van een vorig examen. Theorie telt voor 4 punten. De vragen over beveiliging, softwareontwikkeling en de CE-markering stonden niet in het leerstofoverzicht: vraag na of de prof die onderwerpen behandeld heeft."),
 }

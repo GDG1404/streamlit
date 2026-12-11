@@ -166,8 +166,49 @@
       const rol = opt.klik ? ` role="button" tabindex="0" aria-label="regel ${nr}"` : "";
       return `<div class="${cls.join(" ")}" data-l="${nr}"${rol}><span class="ln">${nr}</span><span class="s">${inhoud}</span></div>`;
     });
+    // Het skelet van het examen: begin en einde inklappen, zodat je ziet wat je zelf schrijft.
+    const sk = !opt.klik && skeletRegels(regels);
+    if (sk) {
+      const uit = [];
+      let vorige = false;
+      rijen.forEach((rij, i) => {
+        const verborgen = sk.has(i);
+        if (verborgen && !vorige) {
+          const wat = i === 0 ? "import (skelet)" : i < sk.einde ? "r_out, g_out, b_out = np.zeros((hoogte, breedte))" : "einde van het skelet: afbeelding maken en tonen";
+          uit.push(`<div class="r sk-plek" role="button" tabindex="0" title="klik om het skelet te tonen"><span class="ln">⋯</span><span class="s">${esc(wat)}</span></div>`);
+        }
+        uit.push(verborgen ? rij.replace('class="r', 'class="r sk') : rij);
+        vorige = verborgen;
+      });
+      const open = regels.length - sk.size <= 3;
+      return `<div class="code heeft-skelet${open ? " open" : ""}">${uit.join("")}<button type="button" class="sk-knop">${open ? "skelet verbergen" : "skelet tonen"}</button></div>`;
+    }
     return `<div class="code${opt.klik ? " klikbaar" : ""}">${rijen.join("")}</div>`;
   }
+  function skeletRegels(regels) {
+    if (!regels.length || regels[0].trim() !== "from PIL import Image") return null;
+    const b = regels.findIndex((r) => r.startsWith("b_out = np.zeros("));
+    const e = regels.findIndex((r) => r.startsWith("r_image_out = Image.fromarray("));
+    if (b < 0 || e < 0 || e < b) return null;
+    const verborgen = new Set();
+    for (let i = 0; i <= b + 1 && i < e; i++) if (!/^(breedte|hoogte) *=/.test(regels[i])) verborgen.add(i);
+    for (let i = e - 1; i < regels.length; i++) if (i > b + 1) verborgen.add(i);
+    verborgen.einde = e - 1;
+    return verborgen;
+  }
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest(".sk-knop, .sk-plek");
+    if (!t) return;
+    const code = t.closest(".code");
+    const open = code.classList.toggle("open");
+    code.querySelector(".sk-knop").textContent = open ? "skelet verbergen" : "skelet tonen";
+  });
+  document.addEventListener("keydown", (e) => {
+    if ((e.key === "Enter" || e.key === " ") && e.target.classList && e.target.classList.contains("sk-plek")) {
+      e.preventDefault();
+      e.target.click();
+    }
+  });
   function bestandenHTML(b) {
     if (!b) return "";
     return Object.keys(b)
@@ -177,6 +218,71 @@
   function uitvoerHTML(uit, leegTekst) {
     if (!uit) return `<div class="uitvoer leeg">${esc(leegTekst || "(geen uitvoer)")}</div>`;
     return `<div class="uitvoer">${esc(uit.replace(/\n$/, ""))}</div>`;
+  }
+
+  // ---- Afbeeldingen (beeldverwerking) ----
+  // Een afbeelding is {w, h, rle: [aantal, r, g, b, ...]}, rij per rij,
+  // of kolom per kolom als kol = 1 (zo is een kleurverloop veel korter).
+  function beeldPixels(b) {
+    const d = new Uint8ClampedArray(b.w * b.h * 4);
+    const r = b.rle;
+    let i = 0;
+    for (let k = 0; k < r.length; k += 4) {
+      for (let j = 0; j < r[k]; j++, i++) {
+        const p = (b.kol ? (i % b.h) * b.w + Math.floor(i / b.h) : i) * 4;
+        d[p] = r[k + 1];
+        d[p + 1] = r[k + 2];
+        d[p + 2] = r[k + 3];
+        d[p + 3] = 255;
+      }
+    }
+    return d;
+  }
+  function pixelsURL(d, w, h) {
+    const cv = document.createElement("canvas");
+    cv.width = w;
+    cv.height = h;
+    cv.getContext("2d").putImageData(new ImageData(d, w, h), 0, 0);
+    return cv.toDataURL("image/png");
+  }
+  const BEELD_URL = new WeakMap();
+  function beeldURL(b) {
+    if (!BEELD_URL.has(b)) BEELD_URL.set(b, pixelsURL(beeldPixels(b), b.w, b.h));
+    return BEELD_URL.get(b);
+  }
+  function beeldHTML(b, label) {
+    if (!b) return "";
+    return `<figure class="beeld"><img src="${beeldURL(b)}" width="${b.w}" height="${b.h}" alt="${esc(label || "afbeelding")}">${label ? `<figcaption>${esc(label)}</figcaption>` : ""}</figure>`;
+  }
+  // Vergelijk de afbeelding van Zeb met de verwachte, pixel per pixel.
+  function vergelijkBeeld(verwacht, kreeg) {
+    if (!kreeg) return { ok: false, reden: "geen" };
+    if (kreeg.w !== verwacht.w || kreeg.h !== verwacht.h) return { ok: false, reden: "grootte" };
+    const a = beeldPixels(verwacht);
+    const b = beeldPixels(kreeg);
+    const v = new Uint8ClampedArray(a.length);
+    let anders = 0;
+    for (let p = 0; p < a.length; p += 4) {
+      if (a[p] !== b[p] || a[p + 1] !== b[p + 1] || a[p + 2] !== b[p + 2]) {
+        anders++;
+        v[p] = 255;
+        v[p + 1] = 0;
+        v[p + 2] = 255;
+      } else {
+        const grijs = Math.round((a[p] + a[p + 1] + a[p + 2]) / 12) + 30;
+        v[p] = v[p + 1] = v[p + 2] = grijs;
+      }
+      v[p + 3] = 255;
+    }
+    return { ok: anders === 0, anders, totaal: a.length / 4, verschilURL: anders ? pixelsURL(v, verwacht.w, verwacht.h) : "" };
+  }
+  function vergelijkingHTML(verwacht, kreeg, vgl) {
+    if (vgl.reden === "geen") return `<div>Je programma maakte geen afbeelding. Staan <code>r_out</code>, <code>g_out</code>, <code>b_out</code> en <code>output_im.show()</code> er nog?</div>`;
+    if (vgl.reden === "grootte")
+      return `<div>Jouw afbeelding is ${kreeg.w} × ${kreeg.h} pixels, maar moet ${verwacht.w} × ${verwacht.h} zijn. In de app is <code>breedte = ${verwacht.w}</code> en <code>hoogte = ${verwacht.h}</code>. Staan breedte en hoogte niet omgewisseld in <code>np.zeros((hoogte, breedte))</code>?</div>${beeldHTML(kreeg, "Jouw afbeelding")}`;
+    const deel = vgl.anders / vgl.totaal;
+    return `<div>${vgl.anders} van de ${vgl.totaal} pixels ${vgl.anders === 1 ? "is" : "zijn"} anders${deel < 0.02 ? " (bijna goed: kijk naar de randen, en of het einde van een slice of range er net wel of niet bij hoort)" : ""}.</div>
+      <div class="beeld-rij">${beeldHTML(verwacht, "Zo moet het")}${beeldHTML(kreeg, "Jouw afbeelding")}<figure class="beeld"><img src="${vgl.verschilURL}" width="${verwacht.w}" height="${verwacht.h}" alt="verschil"><figcaption>Verschil (paars)</figcaption></figure></div>`;
   }
 
   // =====================================================================
@@ -428,7 +534,7 @@ self.onmessage = function (e) {
     try {
       var res = m.fn === "run"
         ? self.zebRun(m.src, JSON.stringify(m.inputs || []), JSON.stringify(m.bestanden || {}))
-        : self.zebTest(m.src, JSON.stringify(m.tests || []), JSON.stringify(m.ptests || []), JSON.stringify(m.bestanden || {}));
+        : self.zebTest(m.src, JSON.stringify(m.tests || []), JSON.stringify(m.ptests || []), JSON.stringify(m.bestanden || {}), JSON.stringify(m.beeldtests || []));
       postMessage({ type: "res", id: m.id, res: JSON.parse(res) });
     } catch (err) {
       postMessage({ type: "res", id: m.id, err: String(err) });
@@ -542,7 +648,17 @@ self.onmessage = function (e) {
   function foutHTML(fout, src) {
     if (!fout) return "";
     const [type, msg, regel] = fout;
-    const u = FOUTUITLEG[type] || ["Fout (" + type + ")", "Er liep iets mis tijdens het uitvoeren."];
+    let u = FOUTUITLEG[type] || ["Fout (" + type + ")", "Er liep iets mis tijdens het uitvoeren."];
+    // Fouten bij matrices en afbeeldingen (NumPy en PIL) krijgen een eigen uitleg.
+    const m = String(msg || "");
+    if (/images do not match|wrong number of bands/.test(m))
+      u = [u[0], "De drie matrices `r_out`, `g_out` en `b_out` zijn niet even groot. Maak ze alle drie met `np.zeros((hoogte, breedte))`: eerst de hoogte."];
+    else if (/could not broadcast|operands could not be broadcast/.test(m))
+      u = [u[0], "Je steekt een stuk van de ene grootte in een stuk van een andere grootte. Kijk de grenzen van je slices na: hebben beide kanten evenveel rijen en kolommen?"];
+    else if (type === "IndexError" && /out of bounds|too many indices/.test(m))
+      u = [u[0], "Die rij of kolom bestaat niet in de matrix. Eerst de **rij** (y, van 0 tot `hoogte - 1`), dan de **kolom** (x, van 0 tot `breedte - 1`): `r_out[y, x]`."];
+    else if (/Cannot handle this data type/.test(m))
+      u = [u[0], "`Image.fromarray` verwacht een matrix met 2 dimensies (hoogte × breedte) in `np.uint8`. Gebruik het skelet: `Image.fromarray(np.uint8(r_out))`."];
     let regelTekst = "";
     if (regel && src) {
       const r = src.split("\n")[regel - 1];
@@ -864,8 +980,14 @@ self.onmessage = function (e) {
       $lijf.innerHTML = `
         ${oef.code ? codeHTML(oef.code) : ""}
         ${invoerNoot()}
-        <div class="opties" role="group" aria-label="Antwoorden">
-          ${oef.opties.map((o, k) => `<button type="button" class="optie" data-k="${k}"><span class="letter">${letters[k]}</span><span>${inline(o)}</span></button>`).join("")}
+        <div class="opties${oef.optie_beelden ? " beelden" : ""}" role="group" aria-label="Antwoorden">
+          ${oef.opties
+            .map((o, k) =>
+              oef.optie_beelden
+                ? `<button type="button" class="optie" data-k="${k}" aria-label="afbeelding ${letters[k]}"><span class="letter">${letters[k]}</span>${beeldHTML(oef.optie_beelden[k])}</button>`
+                : `<button type="button" class="optie" data-k="${k}"><span class="letter">${letters[k]}</span><span>${inline(o)}</span></button>`
+            )
+            .join("")}
         </div>`;
       const knoppen = [...$lijf.querySelectorAll(".optie")];
       function afsluiten(status, weet) {
@@ -964,7 +1086,7 @@ self.onmessage = function (e) {
 
     // ------------------------------------------------ aanvullen
     else if (oef.t === "aanvullen") {
-      $lijf.innerHTML = `${codeHTML(oef.code, { vakjes: true })}${invoerNoot()}`;
+      $lijf.innerHTML = `${oef.beeld ? `<div class="blok"><div class="label">Dit moet eruit komen</div>${beeldHTML(oef.beeld)}</div>` : ""}${codeHTML(oef.code, { vakjes: true })}${invoerNoot()}`;
       const vakjes = [...$lijf.querySelectorAll(".vakje")];
       vakjes.forEach((v, k) => {
         const lang = Math.max(...oef.antwoorden[k].map((a) => a.length));
@@ -988,7 +1110,8 @@ self.onmessage = function (e) {
         });
         const kop = status !== "fout" ? '<div class="notitie groen">Juist!</div>' : weet ? '<div class="notitie">Geen probleem, zo zit het:</div>' : '<div class="notitie rood">Zo moest het:</div>';
         const andere = oef.antwoorden.some((a) => a.length > 1) ? `<p class="inleiding">Ook goed: ${oef.antwoorden.map((a, k) => (a.length > 1 ? `vakje ${k + 1}: ${a.map((x) => "<code>" + esc(x) + "</code>").join(" of ")}` : "")).filter(Boolean).join("; ")}</p>` : "";
-        feedback(status === "fout" ? "fout" : "goed", `${kop}<div class="tekst">${md(oef.uitleg)}</div>${andere}<div class="blok"><div class="label">Uitvoer</div>${uitvoerHTML(oef.uitvoer)}</div>`);
+        const resultaat = oef.beeld && !oef.uitvoer ? "" : `<div class="blok"><div class="label">Uitvoer</div>${uitvoerHTML(oef.uitvoer)}</div>`;
+        feedback(status === "fout" ? "fout" : "goed", `${kop}<div class="tekst">${md(oef.uitleg)}</div>${andere}${resultaat}`);
         const sk = stapKnop(oef.ingevuld, oef.stappen, oef.uitvoer);
         if (sk) $fb.querySelector(".feedback").append(sk);
         rond(status);
@@ -1079,6 +1202,11 @@ self.onmessage = function (e) {
         const invoer = inp.length ? `Invoer <code>${inp.map(esc).join(", ")}</code> → ` : "";
         testLijst.push(`<li>${invoer}uitvoer: <pre class="uitvoer" style="margin-top:4px">${esc(norm(v))}</pre></li>`);
       });
+      (oef.beeldtests || []).forEach((bt) => {
+        const invoer = bt.invoer.length ? `Invoer <code>${bt.invoer.map(esc).join(", ")}</code> → ` : "";
+        testLijst.push(`<li>${invoer}deze afbeelding (${bt.beeld.w} × ${bt.beeld.h}):${beeldHTML(bt.beeld)}</li>`);
+      });
+      const isBeeld = !!(oef.beeldtests && oef.beeldtests.length);
       $lijf.innerHTML = `
         <div class="stappenplan">
           <div class="stap"><span class="hand">1</span><span>Schrijf je oplossing <b>op papier</b>.</span></div>
@@ -1146,7 +1274,10 @@ self.onmessage = function (e) {
         }
         $ctrl.disabled = true;
         $ctrl.textContent = "Bezig…";
-        const r = await roepPython({ fn: "test", src, tests: oef.tests || [], ptests: oef.ptests || [], bestanden: oef.bestanden || {} }, 6000);
+        const r = await roepPython(
+          { fn: "test", src, tests: oef.tests || [], ptests: oef.ptests || [], bestanden: oef.bestanden || {}, beeldtests: (oef.beeldtests || []).map((bt) => bt.invoer) },
+          isBeeld ? 15000 : 6000
+        );
         $ctrl.disabled = false;
         $ctrl.textContent = "Controleer opnieuw";
         gecontroleerd++;
@@ -1158,7 +1289,9 @@ self.onmessage = function (e) {
           return;
         }
         if (r.tijd) {
-          $res.innerHTML = `<div class="feedback fout"><div class="notitie rood">Je programma stopt niet.</div><p>Waarschijnlijk een <b>eindeloze loop</b>: verandert de variabele in je while loop wel? Of vraagt je programma meer invoer dan er is?</p></div>`;
+          $res.innerHTML = isBeeld
+            ? `<div class="feedback fout"><div class="notitie rood">Je programma duurt te lang.</div><p>Gebruik in de app <code>breedte = 180</code> en <code>hoogte = 120</code> (900 × 600 is te groot voor de browser). Of zit er een eindeloze loop in je code?</p></div>`
+            : `<div class="feedback fout"><div class="notitie rood">Je programma stopt niet.</div><p>Waarschijnlijk een <b>eindeloze loop</b>: verandert de variabele in je while loop wel? Of vraagt je programma meer invoer dan er is?</p></div>`;
           return;
         }
         if (r.jsfout) {
@@ -1171,13 +1304,24 @@ self.onmessage = function (e) {
           return;
         }
         const tests = r.resultaten || [];
+        let btNr = 0;
+        tests.forEach((x) => {
+          if (!x.beeldtest) return;
+          x.verwachtBeeld = oef.beeldtests[btNr++].beeld;
+          if (!x.fout) {
+            x.vgl = vergelijkBeeld(x.verwachtBeeld, x.beeld);
+            x.ok = x.vgl.ok;
+          } else x.ok = false;
+        });
         const okAantal = tests.filter((x) => x.ok).length;
         const list = tests
           .map((x) => {
-            const vraagT = x.vraag ? `<code>${esc(x.vraag)}</code>` : x.invoer && x.invoer.length ? `invoer <code>${x.invoer.map(esc).join(", ")}</code>` : "uitvoeren";
+            const vraagT = x.vraag ? `<code>${esc(x.vraag)}</code>` : x.invoer && x.invoer.length ? `invoer <code>${x.invoer.map(esc).join(", ")}</code>` : x.beeldtest ? "afbeelding" : "uitvoeren";
             let detail = "";
+            if (x.beeldtest && x.ok) detail = `<div class="beeld-rij">${beeldHTML(x.beeld, "Jouw afbeelding: precies goed")}</div>`;
             if (!x.ok) {
               if (x.fout) detail = foutHTML(x.fout, src);
+              else if (x.beeldtest) detail = vergelijkingHTML(x.verwachtBeeld, x.beeld, x.vgl);
               else if (x.vraag) detail = `<div>verwacht <code>${esc(x.verwacht)}</code>, kreeg <code>${esc(x.kreeg)}</code></div>`;
               else detail = `<div class="verschil"><div class="blok"><div class="label">verwacht</div>${uitvoerHTML(x.verwacht)}</div><div class="blok"><div class="label">jouw programma toonde</div>${uitvoerHTML(x.kreeg, "(niets)")}</div></div>`;
             }
@@ -1445,9 +1589,9 @@ self.onmessage = function (e) {
           l.code
             ? `<div class="code-en-uitvoer">
                 <div class="blok"><div class="label">Code</div>${codeHTML(l.code)}</div>
-                <div class="blok"><div class="label">Uitvoer${l.inputs ? " (invoer: " + l.inputs.map(esc).join(", ") + ")" : ""}</div>${uitvoerHTML(l.uitvoer)}</div>
+                <div class="blok"><div class="label">${l.beeld ? "Resultaat" : "Uitvoer"}${l.inputs ? " (invoer: " + l.inputs.map(esc).join(", ") + ")" : ""}</div>${l.beeld && !l.uitvoer ? "" : uitvoerHTML(l.uitvoer)}${beeldHTML(l.beeld)}</div>
               </div>
-              <div class="rij"><button type="button" class="knop tweede klein" data-stap="${k}">Stap voor stap</button><button type="button" class="knop stil klein" data-klad="${k}">Probeer in het kladblok</button></div>
+              <div class="rij">${l.stappen && l.stappen.length ? `<button type="button" class="knop tweede klein" data-stap="${k}">Stap voor stap</button>` : ""}<button type="button" class="knop stil klein" data-klad="${k}">Probeer in het kladblok</button></div>
               <div class="les-stapper"></div>`
             : ""
         }
@@ -1765,7 +1909,7 @@ self.onmessage = function (e) {
       $run.textContent = "Bezig…";
       ed.markeerFout(null);
       const inputs = $in.value === "" ? [] : $in.value.replace(/\r/g, "").split("\n");
-      const r = await roepPython({ fn: "run", src: ed.waarde(), inputs, bestanden: start.bestanden || {} }, 5000);
+      const r = await roepPython({ fn: "run", src: ed.waarde(), inputs, bestanden: start.bestanden || {} }, /PIL|numpy/.test(ed.waarde()) ? 10000 : 5000);
       $run.disabled = false;
       $run.textContent = "Voer uit";
       if (r.onbeschikbaar) {
@@ -1773,7 +1917,7 @@ self.onmessage = function (e) {
         return;
       }
       if (r.tijd) {
-        $uit.innerHTML = `<div class="feedback fout"><div class="notitie rood">Je programma stopt niet.</div><p>Na 5 seconden is het afgebroken. Waarschijnlijk een <b>eindeloze loop</b>, of het programma wacht op meer invoer.</p></div>`;
+        $uit.innerHTML = `<div class="feedback fout"><div class="notitie rood">Je programma stopt niet.</div><p>Na ${/PIL|numpy/.test(ed.waarde()) ? "10" : "5"} seconden is het afgebroken. Waarschijnlijk een <b>eindeloze loop</b>, of het programma wacht op meer invoer.${/PIL/.test(ed.waarde()) ? " Een afbeelding van 900 × 600 is te groot voor de browser: gebruik 180 × 120." : ""}</p></div>`;
         return;
       }
       if (r.jsfout) {
@@ -1781,7 +1925,8 @@ self.onmessage = function (e) {
         return;
       }
       ed.markeerFout(r.fout ? r.fout[2] : null);
-      $uit.innerHTML = uitvoerHTML(r.uit, r.fout ? "(niets getoond voor de fout)" : "(het programma toonde niets)") + (r.fout ? foutHTML(r.fout, ed.waarde()) : "");
+      const toonde = r.beeld && !r.uit && !r.fout ? "" : uitvoerHTML(r.uit, r.fout ? "(niets getoond voor de fout)" : "(het programma toonde niets)");
+      $uit.innerHTML = toonde + (r.fout ? foutHTML(r.fout, ed.waarde()) : "") + (r.beeld ? beeldHTML(r.beeld, `Afbeelding (${r.beeld.w} × ${r.beeld.h})`) : "");
     }
     $run.addEventListener("click", voerUit);
     ed.ta.addEventListener("keydown", (e) => {
