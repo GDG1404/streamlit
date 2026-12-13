@@ -45,14 +45,29 @@ de opgave ("uit je cursus: Opgave 7.10"). Elk stuk code kan je **stap voor
 stap** volgen, ook als variabelentabel zoals je die op papier maakt, en bij
 recursie zie je elke aanroep apart.
 
+## Studieoverzicht op papier
+
+`content/overzicht.py` bevat een studieoverzicht: alle begrippen per onderwerp,
+met korte uitleg, voorbeelden, valkuilen en vragen om jezelf te testen (de
+antwoorden staan achteraan). In de app staat het onder **Leerpad** →
+*Studieoverzicht*, en elk niveau linkt naar het hoofdstuk dat erbij hoort. De
+build voert alle voorbeelden uit, net als bij de oefeningen, en rekent ook de
+antwoorden op de vragen "Wat print dit?" uit.
+
+`node maak_pdf.js` maakt er na de build een PDF van om af te drukken
+(`dist/studieoverzicht.pdf`, A4, elk hoofdstuk op een nieuwe pagina). Het
+gebruikt Playwright met Chromium.
+
 ## Hoe het gebouwd is
 
 ```
-content/     de inhoud: één Python-bestand per niveau, plus spiekbrief en instaptest
+content/     de inhoud: één Python-bestand per niveau, plus spiekbrief, instaptest
+             en studieoverzicht (overzicht.py)
 template/    de app (HTML, CSS, JavaScript), runner.py (draait in de browser)
              en nepbestanden.py (tekstbestanden in het geheugen)
 build.py     voert alle code uit met echte Python en maakt dist/
-dist/        het resultaat: één HTML-bestand
+maak_pdf.js  maakt van het studieoverzicht een PDF (dist/studieoverzicht.pdf)
+dist/        het resultaat: één HTML-bestand en de PDF
 ```
 
 `python3 build.py` doet het volgende:

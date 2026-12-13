@@ -520,7 +520,49 @@ def laad():
                 migratie[oud_id] = nieuw_per_fp[fp]
 
     return {"niveaus": niveaus, "later": later, "spiekbrief": vakken, "instaptest": vragen,
-            "migratie": migratie, "examen": {"delen": examen.DELEN, "aantekening": examen.AANTEKENING}}
+            "migratie": migratie, "examen": {"delen": examen.DELEN, "aantekening": examen.AANTEKENING},
+            "overzicht": laad_overzicht(sleutels)}
+
+
+def laad_overzicht(sleutels: set) -> dict:
+    """Het studieoverzicht: voorbeelden uitvoeren, antwoorden van codevragen berekenen."""
+    ov = importlib.import_module("overzicht")
+    from helpers import t as tekst
+    nr = 0
+    ids = set()
+    for deel in ov.DELEN:
+        for h in deel["hoofdstukken"]:
+            nr += 1
+            h["nr"] = nr
+            waar = f"overzicht {h['id']}"
+            if h["id"] in ids:
+                fout_melding(waar, "dubbele id")
+            ids.add(h["id"])
+            for n in h["niveaus"]:
+                if n not in sleutels:
+                    fout_melding(waar, f"onbekend niveau {n!r}")
+            for k, v in enumerate(h["voorbeelden"]):
+                uit, fout, _, _, beeld = run_gecontroleerd(f"{waar} voorbeeld {k + 1}", v["code"], v.get("inputs", []),
+                                                           False, v.get("bestanden"))
+                if fout:
+                    fout_melding(f"{waar} voorbeeld {k + 1}", f"code geeft fout {fout}")
+                if not uit and not beeld:
+                    fout_melding(f"{waar} voorbeeld {k + 1}", "code toont niets")
+                v["uitvoer"] = uit
+                if beeld:
+                    v["beeld"] = beeld
+            for k, q in enumerate(h["test"]):
+                q["nr"] = f"{nr}.{k + 1}"
+                if "antwoord" not in q:
+                    if "code" not in q:
+                        fout_melding(f"{waar} test {k + 1}", "geen antwoord en geen code")
+                        continue
+                    uit, fout, _, _, _ = run_gecontroleerd(f"{waar} test {k + 1}", q["code"], [], False, None)
+                    if fout:
+                        fout_melding(f"{waar} test {k + 1}", f"code geeft fout {fout}")
+                    q["uitvoer"] = uit
+    return {"inleiding": tekst(ov.INLEIDING), "examen": ov.EXAMEN, "delen": ov.DELEN,
+            "checklist": [tekst(x) for x in ov.CHECKLIST]}
 
 
 # --------------------------------------------------------------------------- #

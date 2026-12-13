@@ -1506,6 +1506,7 @@ self.onmessage = function (e) {
         </div>
         <div class="papiertip"><div><b>Het examen:</b> hoe de ${DATA.examen ? DATA.examen.delen.reduce((a, d) => a + d.punten, 0) : 20} punten verdeeld zijn, zie je bovenaan het <a href="#pad">Leerpad</a>.</div></div>
         <div class="papiertip"><div><b>Je spiekbrief</b> staat helemaal uitgelegd onder <a href="#spiekbrief">Spiekbrief</a>, met bij elk vak wat in je cursus staat en wat niet.</div></div>
+        ${OV ? `<div class="papiertip"><div><b>Liever eerst op papier studeren?</b> Het <a href="#overzicht">studieoverzicht</a> zet alle begrippen op een rij, met voorbeelden en vragen om jezelf te testen.</div></div>` : ""}
       </section>`;
     const kb = document.getElementById("start-kopieer");
     if (kb) kb.addEventListener("click", () => kopieerTekst(samenvattingTekst(), null, () => { markeerBewaard(); viewStart(); }));
@@ -1567,6 +1568,7 @@ self.onmessage = function (e) {
         <div class="oogje">Leerpad</div>
         <h1>Van nul naar het examen</h1>
         <p class="inleiding">De niveaus volgen de hoofdstukken van je cursus, <i>De Programmeursleerling</i>, en de labo's. Elk niveau bouwt verder op het vorige. Een niveau is <b>klaar</b> als 80% van de oefeningen gelukt is. Niveaus met het label <b>extra</b> staan niet in het leerstofoverzicht van de prof.</p>
+        ${OV ? `<div class="rij"><a class="knop tweede" href="#overzicht">Studieoverzicht: alle begrippen op papier</a></div>` : ""}
       </section>
       ${examenHTML()}
       <div class="pad">${kaarten}${later}</div>`;
@@ -1615,6 +1617,10 @@ self.onmessage = function (e) {
         <p class="inleiding">${inline(n.doel)}</p>
         <div class="chips">${n.spiek.map((s) => `<a class="chip grijs" href="#spiek-${s}">Spiekbrief: ${esc(SPIEK_ID[s].naam)}</a>`).join("")}</div>
         ${n.examen_noot ? `<div class="papiertip"><div><b>${n.examen === false ? "Extra, geen examenstof." : "Examen:"}</b> ${esc(n.examen_noot)}</div></div>` : ""}
+        ${(() => {
+          const oh = ovHoofdstukVan(n.key);
+          return oh ? `<div class="rij"><a class="chip" href="#overzicht-${oh.id}">Studieoverzicht: ${oh.nr}. ${esc(oh.titel)}</a></div>` : "";
+        })()}
       </section>
       <div class="kaart vlak">
         <div class="rij tussen"><b>${st.ok} van ${st.totaal} oefeningen gelukt</b>${st.klaar ? '<span class="chip goed">klaar</span>' : ""}</div>
@@ -2304,6 +2310,113 @@ self.onmessage = function (e) {
   }
 
   // =====================================================================
+  // Studieoverzicht: alle begrippen op een rij, om af te drukken
+  // =====================================================================
+  const OV = DATA.overzicht;
+  function ovHoofdstukVan(key) {
+    if (!OV) return null;
+    for (const d of OV.delen) for (const h of d.hoofdstukken) if (h.niveaus.includes(key)) return h;
+    return null;
+  }
+  function tabelHTML(tb) {
+    return `<div class="ov-tabel-wrap"><table class="ov-tabel"><thead><tr>${tb.kop.map((k) => `<th>${inline(k)}</th>`).join("")}</tr></thead><tbody>${tb.rijen
+      .map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join("")}</tr>`)
+      .join("")}</tbody></table></div>`;
+  }
+  function viewOverzicht(anker) {
+    zetTab("");
+    if (!OV) return viewStart();
+    const inhoud = OV.delen
+      .map(
+        (d) => `<li><b>${esc(d.titel)}</b><ol class="ov-inhoud-h">${d.hoofdstukken
+          .map((h) => `<li value="${h.nr}"><a href="#overzicht-${h.id}">${esc(h.titel)}</a></li>`)
+          .join("")}</ol></li>`
+      )
+      .join("");
+    const hoofdstuk = (h) => {
+      const niveaus = h.niveaus.map((k) => NIV_KEY[k]).filter(Boolean);
+      const voorbeelden = h.voorbeelden
+        .map(
+          (v) => `<div class="ov-vb">
+            ${v.uitleg ? `<div class="tekst">${md(v.uitleg)}</div>` : ""}
+            ${bestandenHTML(v.bestanden)}
+            <div class="code-en-uitvoer">
+              <div class="blok"><div class="label">Code</div>${codeHTML(v.code)}</div>
+              <div class="blok"><div class="label">${v.beeld ? "Resultaat" : "Uitvoer"}${v.inputs ? " (invoer: " + v.inputs.map((x) => (x === "" ? "Enter" : esc(x))).join(", ") + ")" : ""}</div>${v.beeld && !v.uitvoer ? "" : uitvoerHTML(v.uitvoer)}${beeldHTML(v.beeld)}</div>
+            </div>
+          </div>`
+        )
+        .join("");
+      const test = h.test
+        .map((q) => `<li class="ov-vraag"><span class="ov-qnr">${q.nr}</span><div class="ov-qtekst"><div class="tekst">${md(q.vraag)}</div>${q.code ? codeHTML(q.code) : ""}</div></li>`)
+        .join("");
+      return `<article class="ov-hst" id="ov-${h.id}">
+        <header class="ov-hst-kop">
+          <span class="ov-nr">${h.nr}</span>
+          <div>
+            <h2>${esc(h.titel)}</h2>
+            <div class="ov-meta">${esc(h.examen)} · ${esc(h.bron)}${niveaus.length ? " · app: " + niveaus.map((n) => `niveau ${n.nr}`).join(", ") : ""}</div>
+          </div>
+        </header>
+        ${h.inleiding ? `<div class="tekst">${md(h.inleiding)}</div>` : ""}
+        <h3 class="ov-kop">Begrippen</h3>
+        <dl class="ov-begrippen">${h.begrippen.map(([b, u]) => `<div class="ov-b"><dt>${inline(b)}</dt><dd class="tekst">${md(u)}</dd></div>`).join("")}</dl>
+        ${h.tabel ? tabelHTML(h.tabel) : ""}
+        ${voorbeelden ? `<h3 class="ov-kop">Voorbeelden</h3>${voorbeelden}` : ""}
+        ${h.let_op.length ? `<h3 class="ov-kop">Let op</h3><ul class="ov-letop">${h.let_op.map((x) => `<li>${inline(x)}</li>`).join("")}</ul>` : ""}
+        ${test ? `<h3 class="ov-kop">Test jezelf</h3><ol class="ov-test">${test}</ol>` : ""}
+        ${niveaus.length ? `<div class="rij geen-print">${niveaus.map((n) => `<a class="knop tweede klein" href="#niveau-${n.key}">Oefen: niveau ${n.nr}, ${esc(n.titel)}</a>`).join("")}</div>` : ""}
+      </article>`;
+    };
+    const delen = OV.delen
+      .map(
+        (d) => `<section class="ov-deel">
+          <header class="ov-deel-kop"><h2>${esc(d.titel)}</h2><p class="inleiding">${inline(d.uitleg)}</p></header>
+          ${d.hoofdstukken.map(hoofdstuk).join("")}
+        </section>`
+      )
+      .join("");
+    const antwoorden = OV.delen
+      .flatMap((d) => d.hoofdstukken)
+      .filter((h) => h.test.length)
+      .map(
+        (h) => `<div class="ov-antw-h"><h3>${h.nr}. ${esc(h.titel)}</h3><ol class="ov-antw">${h.test
+          .map((q) => `<li><span class="ov-qnr">${q.nr}</span><div>${q.antwoord !== undefined ? `<div class="tekst">${md(q.antwoord)}</div>` : uitvoerHTML(q.uitvoer, "(niets)")}</div></li>`)
+          .join("")}</ol></div>`
+      )
+      .join("");
+    $app.innerHTML = `
+      <section class="kop ov-titelblad">
+        <div class="oogje">Computationeel denken · om af te drukken</div>
+        <h1>Studieoverzicht</h1>
+        <p class="inleiding">Alle begrippen op een rij, met voorbeelden en vragen om jezelf te testen. De antwoorden staan achteraan.</p>
+        <div class="tekst">${md(OV.inleiding)}</div>
+      </section>
+      <section class="ov-blok">
+        <h2>Het examen in één oogopslag</h2>
+        ${tabelHTML(OV.examen)}
+        <p class="inleiding">Je mag de cheat sheet (Python 3 Mémento) gebruiken.</p>
+      </section>
+      <nav class="ov-blok ov-inhoud" aria-label="Inhoud van het overzicht">
+        <h2>Inhoud</h2>
+        <ul class="ov-inhoud-d">${inhoud}<li><b><a href="#overzicht-checklist">Checklist voor de examendag</a></b></li><li><b><a href="#overzicht-antwoorden">Antwoorden van Test jezelf</a></b></li></ul>
+      </nav>
+      ${delen}
+      <section class="ov-blok ov-checklist" id="ov-checklist">
+        <h2>Checklist voor de examendag</h2>
+        <ul class="checklist">${OV.checklist.map((x) => `<li><span>${inline(x)}</span></li>`).join("")}</ul>
+      </section>
+      <section class="ov-blok ov-antwoorden" id="ov-antwoorden">
+        <h2>Antwoorden van Test jezelf</h2>
+        ${antwoorden}
+      </section>`;
+    if (anker) {
+      const el = document.getElementById("ov-" + anker);
+      if (el) setTimeout(() => el.scrollIntoView(), 0);
+    }
+  }
+
+  // =====================================================================
   // Router
   // =====================================================================
   function route() {
@@ -2319,6 +2432,11 @@ self.onmessage = function (e) {
     else if (h === "voortgang") viewVoortgang();
     else if (h === "bekijk") viewBekijk();
     else if (h === "instaptest") viewInstaptest();
+    else if (h === "overzicht") viewOverzicht();
+    else if ((m = h.match(/^overzicht-([a-z0-9-]+)$/))) {
+      viewOverzicht(m[1]);
+      return;
+    }
     else if (h === "oefeningen") return;
     else viewStart();
     if (!h.startsWith("spiek-")) window.scrollTo(0, 0);
